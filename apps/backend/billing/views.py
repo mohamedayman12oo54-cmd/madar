@@ -78,7 +78,11 @@ class SubscriptionStatusView(APIView):
         if subscription is not None and subscription.trial_started_at is not None:
             trial_end = subscription.trial_started_at + timezone.timedelta(days=entitlements.TRIAL_DAYS)
 
+        _, complimentary_until = entitlements.complimentary_window(environment, timezone.now())
         data = {
+            # End of the last free (gift) window not yet finished — set even while the gift waits behind the
+            # trial, so the teacher can see what they were promised. Null when there is none.
+            "complimentary_until": complimentary_until,
             "plan_key": subscription.plan.key if subscription is not None and subscription.plan_id else None,
             "period_days": subscription.plan.period_days if subscription is not None and subscription.plan_id else None,
             "trial_end": trial_end,
