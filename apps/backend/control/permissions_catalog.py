@@ -43,6 +43,8 @@ PERMISSIONS = {
     "system.view": ("system", "عرض صحة النظام والعمليات الخلفية"),
     "settings.view": ("system", "عرض الإعدادات"),
     "settings.manage": ("system", "تعديل إعدادات المنصة"),
+    "campaigns.view": ("business", "عرض الحملات وطلبات التسجيل"),
+    "campaigns.manage": ("business", "إنشاء الحملات وإدارتها وتصدير الطلبات"),
     "knowledge.manage": ("content", "إدارة قاعدة المعرفة"),
 }
 
