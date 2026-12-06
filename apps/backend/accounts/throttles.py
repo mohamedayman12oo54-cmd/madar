@@ -290,6 +290,35 @@ class RegisterLinkRateThrottle(SimpleRateThrottle):
         return self.cache_format % {"scope": self.scope, "ident": digest}
 
 
+# ---- launch-campaign applications (public, unauthenticated) --------------------
+class CampaignIPRateThrottle(IPRateThrottle):
+    """A conference hall or a teachers' group can share one NAT address, so this is generous; the phone and link
+    caps stop abuse."""
+
+    scope = "campaign-ip"
+
+
+class CampaignPhoneRateThrottle(TargetRateThrottle):
+    """Caps submissions for ONE phone number (someone applying with a stranger's number again and again)."""
+
+    scope = "campaign-phone"
+    target_fields = ("phone",)
+
+
+class CampaignLinkRateThrottle(SimpleRateThrottle):
+    """Caps ALL submissions through one link, whoever sends them. High enough for a real ad blast (a campaign is
+    meant to be shared widely), low enough that a script cannot burn the seats in seconds."""
+
+    scope = "campaign-link"
+
+    def get_cache_key(self, request, view):
+        token = getattr(view, "kwargs", {}).get("token", "")
+        if not token:
+            return None
+        digest = hashlib.sha256(token.encode("utf-8")).hexdigest()[:32]
+        return self.cache_format % {"scope": self.scope, "ident": digest}
+
+
 # ---- attempts, then a cooldown ---------------------------------------------
 class AttemptCooldownThrottle(BaseThrottle):
     """"N tries, then wait": the first `limit` requests go through; the moment the last allowed one is
