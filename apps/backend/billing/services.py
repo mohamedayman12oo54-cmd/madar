@@ -34,8 +34,10 @@ from django.db import IntegrityError, transaction
 from django.utils import timezone
 
 from . import audit, entitlements
-from .models import PaymentAttempt, Plan, Subscription
+from .models import ComplimentaryGrant, PaymentAttempt, Plan, Subscription
 from .providers import ProviderError, get_payment_provider
+
+MAX_COMPLIMENTARY_DAYS = 365
 
 
 class CheckoutError(Exception):
@@ -240,3 +242,56 @@ def start_trial(*, environment, activated_at):
     return Subscription.objects.create(
         environment=environment, trial_started_at=activated_at, trial_ends_at=trial_ends_at,
     )
+
+
+def grant_complimentary_days(*, environment, days, source, source_ref, now=None):
+    """Give `environment` `days` of free, full access from Madar itself (a launch campaign, a goodwill gesture).
+    Returns `(grant, created)`.
+
+    * IDEMPOTENT by `(source, source_ref)`: the same campaign application can only ever be granted once, however
+      often or from however many workers this is called. The unique constraint is the arbiter; the pre-check just
+      avoids needless work. A repeat returns the original grant with `created=False` and changes nothing.
+    * NEVER WASTED, never overlapping: the window starts after whatever already covers the Environment — the
+      running trial, a current paid period, an earlier grant — or now if nothing does. A teacher who signs up and
+      is granted a month the same minute therefore gets the full 16-day trial AND then the month.
+    * Same first lock as checkout/cancel/renewal (the Subscription row), taken in the same order, so it cannot
+      deadlock against them. It writes only its own table: no payment, period or amount-owed row exists for a gift.
+    * Elapsed days, server clock; the caller never supplies a timestamp.
+    """
+    if not isinstance(days, int) or isinstance(days, bool) or not 1 <= days <= MAX_COMPLIMENTARY_DAYS:
+        raise ValueError(f"days must be a whole number from 1 to {MAX_COMPLIMENTARY_DAYS}.")
+    source, source_ref = str(source)[:40], str(source_ref)[:64]
+    if not source or not source_ref:
+        raise ValueError("source and source_ref are required (they make the grant idempotent).")
+    now = now or timezone.now()
+
+    with transaction.atomic():
+        subscription, _ = _get_or_create_subscription(environment)
+        existing = ComplimentaryGrant.objects.filter(source=source, source_ref=source_ref).first()
+        if existing is not None:
+            return existing, False
+
+        start = now
+        if subscription.trial_started_at is not None:
+            trial_end = subscription.trial_started_at + timezone.timedelta(days=entitlements.TRIAL_DAYS)
+            if trial_end > start:
+                start = trial_end
+        if subscription.current_period_end is not None and subscription.current_period_end > start:
+            start = subscription.current_period_end
+        latest = (
+            ComplimentaryGrant.objects.filter(environment=environment, ends_at__gt=start)
+            .order_by("-ends_at").values_list("ends_at", flat=True).first()
+        )
+        if latest is not None:
+            start = latest
+
+        grant = ComplimentaryGrant.objects.create(
+            environment=environment, starts_at=start, ends_at=start + timezone.timedelta(days=days),
+            days=days, source=source, source_ref=source_ref,
+        )
+
+    audit.log(
+        "complimentary_granted", environment_id=environment.pk, days=days, source=source, source_ref=source_ref,
+        starts_at=grant.starts_at.isoformat(), ends_at=grant.ends_at.isoformat(),
+    )
+    return grant, True
