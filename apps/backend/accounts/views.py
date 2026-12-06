@@ -206,6 +206,13 @@ class TeacherSignupEnvironmentView(APIView):
                 from billing.services import start_trial
 
                 start_trial(environment=env, activated_at=timezone.now())
+
+                # A launch campaign may have reserved free days for this teacher before they had an account.
+                # Rewarded only for the contact they just PROVED (the OTP channel that was verified), inside the
+                # same transaction so the gift lands atomically with the trial. It can never raise or block signup.
+                from campaigns.services import claim_for_new_teacher
+
+                claim_for_new_teacher(user, env, pending.channel)
         except IntegrityError:
             # Someone registered the same email/phone between signup step 1
             # and now. Nothing was written (rolled back).

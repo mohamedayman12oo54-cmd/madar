@@ -132,6 +132,37 @@ class Subscription(TenantOwnedModel):
         return f"Subscription#{self.pk} env={self.environment_id} [{self.state}]"
 
 
+class ComplimentaryGrant(TenantOwnedModel):
+    """Free access that Madar itself gives an Environment (a launch campaign, a goodwill gesture). It is NOT a
+    payment: no `PaymentAttempt`, `BillingPeriod` or `AmountOwed` is created for it, so it can never be charged,
+    renewed, refunded or mistaken for revenue in the finance console.
+
+    It is a plain, append-only window `[starts_at, ends_at)` that `entitlements.decide()` reads. Windows are
+    always created by `services.grant_complimentary_days`, which stacks a new one AFTER whatever already covers
+    the Environment (the running trial, a paid period, an earlier grant) so a gift never overlaps and is never
+    wasted. `(source, source_ref)` is unique: the same campaign application can be granted at most once, however
+    many times or from however many workers the grant is attempted (idempotency is the database's job).
+    Integer elapsed days like every other period here, never calendar months.
+    """
+
+    starts_at = models.DateTimeField()
+    ends_at = models.DateTimeField()
+    days = models.PositiveSmallIntegerField()
+    source = models.CharField(max_length=40)
+    source_ref = models.CharField(max_length=64)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["source", "source_ref"], name="unique_complimentary_grant_source"),
+            models.CheckConstraint(condition=Q(ends_at__gt=models.F("starts_at")), name="complimentary_window_positive"),
+        ]
+        indexes = [models.Index(fields=["environment", "starts_at", "ends_at"], name="billing_cg_env_window_idx")]
+
+    def __str__(self):
+        return f"ComplimentaryGrant#{self.pk} env={self.environment_id} {self.days}d [{self.source}]"
+
+
 class BillingPeriod(TenantOwnedModel):
     """A [start, end) window belonging to a Subscription. `end` is always
     `start + 30 elapsed days` (BILL-WU-024 computes this; this model does

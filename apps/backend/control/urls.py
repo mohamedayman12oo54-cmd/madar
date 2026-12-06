@@ -1,5 +1,6 @@
 from django.urls import path
 
+from campaigns import team as campaigns
 from . import business, environments, overview, reports, support, system, team, users
 
 urlpatterns = [
@@ -67,6 +68,15 @@ urlpatterns = [
     path("finance/subscriptions/", business.SubscriptionListView.as_view()),
     path("finance/plans/", business.PlanListView.as_view()),
     path("finance/issues/", business.PaymentIssuesView.as_view()),
+
+    # --- launch campaigns (public link + free days for the first N teachers)
+    path("campaigns/", campaigns.CampaignListCreateView.as_view()),
+    path("campaigns/<int:pk>/", campaigns.CampaignDetailView.as_view()),
+    path("campaigns/<int:pk>/status/", campaigns.CampaignStatusView.as_view()),
+    path("campaigns/<int:pk>/rotate-link/", campaigns.CampaignRotateLinkView.as_view()),
+    path("campaigns/<int:pk>/applications/", campaigns.CampaignApplicationsView.as_view()),
+    path("campaigns/<int:pk>/export/", campaigns.CampaignExportView.as_view()),
+    path("campaigns/applications/<int:pk>/cancel/", campaigns.ApplicationCancelView.as_view()),
 
     # --- AI
     path("ai/overview/", business.AIOverviewView.as_view()),

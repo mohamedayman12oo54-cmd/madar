@@ -213,3 +213,26 @@ test("cycleInfo exposes an hour-precise fraction and splitRemaining breaks it in
   });
   assert.deepEqual(splitRemaining(-5), { days: 0, hours: 0, minutes: 0 });
 });
+
+test("a free gift (complimentary) is its own state: good news, never 'no active subscription'", () => {
+  const gift = sub("complimentary", { complimentary_until: iso(20) }, { reason_code: "complimentary_active" });
+  const c = cycleInfo(gift, NOW);
+  assert.equal(c.kind, "gift");
+  assert.equal(c.left, 20);
+  const s = accessSummary(gift, NOW);
+  assert.equal(s.tone, "good");
+  assert.match(s.title, /هدية/);
+  assert.equal(bannerFor(gift, NOW), null);
+  const ending = sub("complimentary", { complimentary_until: iso(2) });
+  assert.equal(accessSummary(ending, NOW).tone, "warn");
+  assert.match(bannerFor(ending, NOW).text, /أيامك المجانية/);
+});
+
+test("a gift waiting behind the trial is announced and the trial-ending nag is held back", () => {
+  const waiting = sub("trial", { trial_end: iso(2), complimentary_until: iso(32) }, { student_cap: 250 });
+  assert.match(accessSummary(waiting, NOW).text, /هدية/);
+  assert.equal(bannerFor(waiting, NOW), null);
+  const noGift = sub("trial", { trial_end: iso(2), complimentary_until: null }, { student_cap: 250 });
+  assert.ok(bannerFor(noGift, NOW));
+  assert.doesNotMatch(accessSummary(noGift, NOW).text, /هدية/);
+});
