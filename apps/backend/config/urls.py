@@ -58,6 +58,7 @@ urlpatterns = [
     path("api/v1/exams/", include("learning.urls")),
     path("api/v1/student/", include("studentarea.urls")),
     path("api/v1/control/", include("control.urls")),
+    path("api/v1/campaigns/", include("campaigns.urls")),
 ]
 
 if settings.ENABLE_ADMIN:
