@@ -26,7 +26,7 @@ const NOW = new Date().toISOString();
 const day = (n) => new Date(Date.now() - n * 864e5).toISOString().slice(0, 10);
 const series = (v = 2) => [4, 3, 2, 1, 0].map((n) => ({ date: day(n), value: v + n }));
 const page = (results, extra = {}) => ({ count: results.length, page: 1, page_size: 20, pages: 1, results, ...extra });
-const ALL = ["overview.view", "users.view", "users.edit", "users.suspend", "teachers.view", "students.view", "parents.view", "environments.view", "environments.manage", "team.view", "team.manage", "roles.view", "roles.manage", "tickets.view", "tickets.create", "tickets.reply", "tickets.assign", "tickets.priority", "tickets.resolve", "tickets.categories", "support.analytics", "finance.view", "ai.view", "notifications.view", "notifications.manage", "reports.view", "audit.view", "system.view", "settings.view", "settings.manage", "knowledge.manage"];
+const ALL = ["campaigns.view", "campaigns.manage", "overview.view", "users.view", "users.edit", "users.suspend", "teachers.view", "students.view", "parents.view", "environments.view", "environments.manage", "team.view", "team.manage", "roles.view", "roles.manage", "tickets.view", "tickets.create", "tickets.reply", "tickets.assign", "tickets.priority", "tickets.resolve", "tickets.categories", "support.analytics", "finance.view", "ai.view", "notifications.view", "notifications.manage", "reports.view", "audit.view", "system.view", "settings.view", "settings.manage", "knowledge.manage"];
 let PERMS = ALL;
 
 const USER = { id: 7, name: "أحمد", email: "a@example.com", phone: "201001234567", role: "teacher", status: "active", is_active: true, is_verified: true, date_joined: NOW, last_activity: NOW, environments: [{ id: 1, name: "بيئة" }], environment: { id: 1, name: "بيئة" }, student_count: 3, group_count: 1, enrollments: [], active_enrollments: 0 };
@@ -93,6 +93,13 @@ const ROUTES = {
   "/control/customer/tickets/": [{ id: 5, number: "MDR-000005", subject: "مشكلة", kind: "ticket", status: "resolved", category: "الحساب", created_at: NOW, updated_at: NOW, response_status: "done" }],
   "/control/customer/tickets/5/": { id: 5, number: "MDR-000005", subject: "مشكلة", kind: "ticket", status: "resolved", category: "الحساب", created_at: NOW, updated_at: NOW, response_status: "done", description: "د", rating: null, rating_comment: "", messages: [{ id: 1, kind: "customer", author: "أنا", author_id: 7, body: "مرحبا", created_at: NOW, attachments: [] }, { id: 2, kind: "agent", author: "ف", author_id: 9, body: "تم", created_at: NOW, attachments: [] }], can_reply: true, can_rate: true },
 };
+const CAMPAIGN = { id: 4, title: "عرض الإطلاق", description: "وصف العرض", status: "active", public_state: "open", token: "tok123", capacity: 100, taken: 40, remaining: 60, reserved: 15, granted: 25, cancelled: 2, show_remaining: true, reward_days: 30, reward_tiers: [{ min_students: 100, days: 45 }], extra_fields: { subject: "required", stage: "optional", students_count: "optional", city: "off", notes: "off" }, opens_at: null, closes_at: null, success_title: "تم تسجيلك", success_message: "شكرًا {name}", closed_message: "اكتمل العدد", created_by: "فريق", created_at: NOW, updated_at: NOW };
+const CAMPAIGN_APP = { id: 1, name: "منى", phone: "201000000002", email: "m@e.com", subject: "رياضيات", stage: "ثانوي", city: "", students_count: 120, notes: "", status: "reserved", reward_days: 45, account: null, created_at: NOW, granted_at: null, cancelled_at: null };
+ROUTES["/control/campaigns/"] = page([CAMPAIGN]);
+ROUTES["/control/campaigns/4/"] = CAMPAIGN;
+ROUTES["/control/campaigns/4/applications/"] = page([CAMPAIGN_APP], { totals: { students_reach: 120, free_days: 45 } });
+ROUTES["/campaigns/tok123/"] = { title: "عرض الإطلاق", description: "وصف العرض", state: "open", unavailable_title: null, unavailable_message: null, reward_days: 30, tiers: [{ min_students: 100, days: 45 }], capacity: 100, remaining: 60, opens_at: null, closes_at: null, fields: { subject: "required", students_count: "optional" } };
+ROUTES["/campaigns/full/"] = { ...ROUTES["/campaigns/tok123/"], state: "full", unavailable_title: "اكتمل العدد", unavailable_message: "اكتمل العدد المخصص", remaining: 0 };
 const seen = [];
 globalThis.fetch = async (url, init) => {
   const path = new URL(String(url), "http://x").pathname.replace(/^\/api\/v1/, "");
@@ -150,7 +157,8 @@ const PAGES = [
   ["/team/support/analytics", "تحليلات الدعم", "أداء الموظفين"], ["/team/finance", "الإدارة المالية", "الباقات"], ["/team/finance/transactions", "المعاملات", "ord_1"],
   ["/team/finance/subscriptions", "الاشتراكات", "تجديد تلقائي"], ["/team/finance/issues", "مشكلات الدفع", "ord_1"], ["/team/ai", "عمليات الذكاء", "provider_timeout"], ["/team/ai/3", "عملية ذكاء", "فحص المحتوى"],
   ["/team/notifications", "الإشعارات", "سجل الإشعارات"], ["/team/reports", "التقارير", "تقرير المستخدمين"], ["/team/reports/tickets", "التقارير", "تفصيل"], ["/team/analytics/users", "تحليلات المستخدمين", "حالة الحسابات"],
-  ["/team/analytics/finance", "التحليلات المالية", "الإيراد اليومي"], ["/team/analytics/ai", "تحليلات الذكاء", "أسباب الفشل"], ["/team/audit", "سجل التدقيق", "إيقاف حساب"], ["/team/system/health", "صحة النظام", "لا يوجد تشغيل مسجّل"],
+  ["/team/analytics/finance", "التحليلات المالية", "الإيراد اليومي"], ["/team/analytics/ai", "تحليلات الذكاء", "أسباب الفشل"], ["/team/campaigns", "الحملات", "عرض الإطلاق"], ["/team/campaigns/4", "عرض الإطلاق", "المسجّلون"], ["/team/campaigns/4", "عرض الإطلاق", "منى"],
+  ["/team/audit", "سجل التدقيق", "إيقاف حساب"], ["/team/system/health", "صحة النظام", "لا يوجد تشغيل مسجّل"],
   ["/team/system/jobs", "العمليات الخلفية", "معالجة الإشعارات"], ["/team/settings", "الإعدادات", "مهلة"], ["/team/knowledge", "", ""],
 ];
 for (const [path, title, needle] of PAGES) {
@@ -168,7 +176,7 @@ test("the menu only offers sections the member has permission for", async () => 
   const r = await mount("/team", React.createElement(TeamRoutes));
   assert.deepEqual(r.errors, []);
   assert.ok(r.text.includes("كل التذاكر"));
-  for (const hidden of ["كل المستخدمين", "الإدارة المالية", "سجل التدقيق", "الأدوار والصلاحيات", "صحة النظام", "قاعدة المعرفة"]) assert.ok(!r.text.includes(hidden), `menu leaked "${hidden}"`);
+  for (const hidden of ["الحملات", "كل المستخدمين", "الإدارة المالية", "سجل التدقيق", "الأدوار والصلاحيات", "صحة النظام", "قاعدة المعرفة"]) assert.ok(!r.text.includes(hidden), `menu leaked "${hidden}"`);
 });
 
 test("a legacy team account (knowledge only) lands on the Knowledge Base and sees no control sections", async () => {
@@ -253,6 +261,77 @@ test("ticket page: an empty reply is refused locally and explained as such (not 
     assert.deepEqual(m.errors.filter((e) => !/not wrapped in act/.test(e)), []);
   } finally {
     await m.done();
+  }
+});
+
+test("campaign form: an empty submit shows field errors and sends nothing", async () => {
+  PERMS = ALL;
+  const writes = [];
+  const orig = globalThis.fetch;
+  globalThis.fetch = async (url, init) => { if (init?.method && init.method !== "GET") writes.push(`${init.method} ${url}`); return orig(url, init); };
+  const m = await mountLive("/team/campaigns");
+  try {
+    await clickText(m.container, "حملة جديدة");
+    await clickText(m.container, "إنشاء الحملة");
+    const errs = [...m.container.querySelectorAll(".modal .field-msg.err")].map((e) => e.textContent.trim());
+    assert.ok(errs.some((e) => e.includes("عنوانًا")), errs.join(" | "));
+    assert.deepEqual(writes, [], "nothing may be sent while the form is invalid");
+    assert.equal(m.container.querySelector(".toasts").children.length, 0, "no toast at all");
+    assert.deepEqual(m.errors.filter((e) => !/not wrapped in act/.test(e)), []);
+  } finally {
+    globalThis.fetch = orig;
+    await m.done();
+  }
+});
+
+test("a member who may only VIEW campaigns gets no create/edit/export controls", async () => {
+  PERMS = ["campaigns.view"];
+  const r = await mount("/team/campaigns/4", React.createElement(TeamRoutes));
+  assert.deepEqual(r.errors, []);
+  assert.ok(r.text.includes("المسجّلون"));
+  for (const hidden of ["نشر الحملة", "إيقاف مؤقت", "تعديل", "تصدير CSV", "رابط جديد", "إلغاء"]) assert.ok(!r.text.includes(hidden), `view-only member sees "${hidden}"`);
+});
+
+const { CampaignPage } = await load("/src/auth/screens/Campaign.jsx");
+const publicPage = (tok) => React.createElement(Routes, null, React.createElement(Route, { path: "/join/:token", element: React.createElement(CampaignPage) }));
+
+test("public campaign page: shows the offer and the form the campaign asks for", async () => {
+  const r = await mount("/join/tok123", publicPage());
+  assert.deepEqual(r.errors, []);
+  for (const t of ["عرض الإطلاق", "وصف العرض", "يومًا مجانيًا", "المقاعد المتاحة", "احجز مقعدي", "المادة التي يدرّسها", "عدد الطلاب"]) assert.ok(r.text.includes(t), `missing "${t}"; got ${r.text.slice(0, 300)}`);
+  assert.ok(!r.text.includes("المدينة"), "a field the campaign did not ask for must not be drawn");
+});
+
+test("public campaign page: a full campaign shows the team's message, not a form", async () => {
+  const r = await mount("/join/full", publicPage());
+  assert.deepEqual(r.errors, []);
+  assert.ok(r.text.includes("اكتمل العدد المخصص"));
+  assert.ok(!r.text.includes("احجز مقعدي"));
+});
+
+test("public campaign page: an unknown link is explained, not a blank page", async () => {
+  const r = await mount("/join/zzz", publicPage());
+  assert.ok(r.text.includes("تعذّر فتح العرض"), r.text.slice(0, 200));
+});
+
+test("public campaign page: an empty submit shows errors and sends nothing", async () => {
+  const writes = [];
+  const orig = globalThis.fetch;
+  globalThis.fetch = async (url, init) => { if (init?.method && init.method !== "GET") writes.push(`${init.method} ${url}`); return orig(url, init); };
+  const container = w.document.createElement("div");
+  w.document.body.appendChild(container);
+  const root = createRoot(container);
+  await act(async () => { root.render(React.createElement(MemoryRouter, { initialEntries: ["/join/tok123"] }, publicPage())); });
+  for (let i = 0; i < 3; i++) await act(async () => { await tick(80); });
+  try {
+    await clickText(container, "احجز مقعدي");
+    const errs = [...container.querySelectorAll(".field-msg.err")].map((e) => e.textContent.trim());
+    assert.ok(errs.length >= 3, errs.join(" | "));
+    assert.deepEqual(writes, []);
+  } finally {
+    globalThis.fetch = orig;
+    await act(async () => root.unmount());
+    container.remove();
   }
 });
 
