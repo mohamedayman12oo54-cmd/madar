@@ -128,6 +128,17 @@ export const controlApi = {
   exportTickets: (p) => downloadFile("/control/support/tickets/", { ...p, export: "csv" }, "tickets.csv"),
   exportTransactions: (p) => downloadFile("/control/finance/transactions/", { ...p, export: "csv" }, "transactions.csv"),
 
+  campaigns: (p) => get("/control/campaigns/", p),
+  campaign: (id) => get(`/control/campaigns/${id}/`),
+  createCampaign: (body) => api.post("/control/campaigns/", body, AUTH),
+  updateCampaign: (id, body) => api.patch(`/control/campaigns/${id}/`, body, AUTH),
+  deleteCampaign: (id) => api.delete(`/control/campaigns/${id}/`, AUTH),
+  setCampaignStatus: (id, status) => api.post(`/control/campaigns/${id}/status/`, { status }, AUTH),
+  rotateCampaignLink: (id) => api.post(`/control/campaigns/${id}/rotate-link/`, {}, AUTH),
+  campaignApplications: (id, p) => get(`/control/campaigns/${id}/applications/`, p),
+  exportCampaign: (id, p) => downloadFile(`/control/campaigns/${id}/export/`, p, `campaign-${id}-applications.csv`),
+  cancelCampaignApplication: (id) => api.post(`/control/campaigns/applications/${id}/cancel/`, {}, AUTH),
+
   health: () => get("/control/system/health/"),
   jobs: (p) => get("/control/system/jobs/", p),
   settings: () => get("/control/settings/"),

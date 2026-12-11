@@ -79,6 +79,13 @@ export const AUDIT_ACTIONS = {
   "notification_template.update": "تعديل قالب إشعار",
   "notification_template.delete": "حذف قالب إشعار",
   "settings.update": "تعديل الإعدادات",
+  "campaign.create": "إنشاء حملة",
+  "campaign.update": "تعديل حملة",
+  "campaign.status": "تغيير حالة حملة",
+  "campaign.rotate_link": "تجديد رابط حملة",
+  "campaign.delete": "حذف حملة",
+  "campaign.export": "تصدير طلبات حملة",
+  "campaign.application_cancel": "إلغاء طلب في حملة",
 };
 export const ENTITY = {
   user: "مستخدم",
@@ -93,6 +100,7 @@ export const ENTITY = {
   platform_notice: "إشعار منصة",
   notification_template: "قالب إشعار",
   settings: "إعدادات",
+  campaign: "حملة",
 };
 export const AI_KIND = { assistant: "المساعد الدراسي", state_recommendation: "اقتراح حالة الطالب", quiz_generation: "توليد اختبار" };
 export const KPI = {

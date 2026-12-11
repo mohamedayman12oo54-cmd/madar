@@ -228,6 +228,9 @@ class AllowAnyRouteEnumerationTests(SimpleTestCase):
         # Student self-registration (QR token): can only create an enrolment in its own environment.
         "academics.registration.RegistrationInfoView",
         "academics.registration.RegistrationSubmitView",
+        # Launch campaigns (public link): shows the offer and adds ONE application; throttled, capacity-locked.
+        "campaigns.public.CampaignInfoView",
+        "campaigns.public.CampaignSubmitView",
     })
 
     def test_the_allow_any_route_set_is_exactly_the_expected_one(self):

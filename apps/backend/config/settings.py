@@ -127,6 +127,7 @@ INSTALLED_APPS = [
     "learning",
     "billing",
     "control",
+    "campaigns",
 ]
 
 
@@ -392,6 +393,10 @@ REST_FRAMEWORK = {
         "register-ip": "60/hour",
         "register-phone": "5/hour",
         "register-link": "300/hour",
+        # launch-campaign applications (public): per IP / per phone / per link
+        "campaign-ip": "120/hour",
+        "campaign-phone": "5/hour",
+        "campaign-link": "1500/hour",
 
         # --- per authenticated user ---
         "scan": "240/min",

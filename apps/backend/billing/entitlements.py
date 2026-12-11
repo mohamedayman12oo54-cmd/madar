@@ -45,7 +45,7 @@ from django.utils import timezone
 from rest_framework import exceptions
 
 from . import capabilities
-from .models import PaymentAttempt, Subscription
+from .models import ComplimentaryGrant, PaymentAttempt, Subscription
 
 TRIAL_DAYS = 16
 
@@ -68,6 +68,8 @@ class Basis:
     PAID_ACTIVE = "paid_active"
     CANCELLED_BUT_PAID_THROUGH = "cancelled_but_paid_through"
     PAYMENT_FAILED_PENDING_POLICY = "payment_failed_pending_policy"
+    # Free access Madar itself granted (billing.ComplimentaryGrant) — never a payment.
+    COMPLIMENTARY = "complimentary"
     NONE = "none"
 
 
@@ -76,6 +78,7 @@ class ReasonCode:
     PAID_ACTIVE = "paid_active"
     CANCELLED_BUT_PAID_THROUGH = "cancelled_but_paid_through"
     PAYMENT_FAILED_PENDING_POLICY = "payment_failed_pending_policy"
+    COMPLIMENTARY_ACTIVE = "complimentary_active"
     TRIAL_EXPIRED = "trial_expired"
     PERIOD_ENDED = "period_ended"
     NO_SUBSCRIPTION = "no_subscription"
@@ -109,6 +112,30 @@ def _no_access(reason_code):
         access_granted=False, basis=Basis.NONE, capabilities=frozenset(),
         student_cap=None, period_end=None, reason_code=reason_code,
     )
+
+
+def complimentary_window(environment, now):
+    """`(covers_now, until)` for the Environment's complimentary grants.
+
+    `covers_now` is the END of the unbroken run of grant windows that contains `now` (windows that touch or
+    overlap are one run, because `services.grant_complimentary_days` stacks each new gift right after the last),
+    or None when no grant covers `now`. `until` is the end of the last grant that has not yet finished — what the
+    teacher is promised even while the gift has not started (it waits behind the trial) — or None."""
+    grants = list(
+        ComplimentaryGrant.objects.filter(environment=environment, ends_at__gt=now)
+        .order_by("starts_at").values_list("starts_at", "ends_at")
+    )
+    if not grants:
+        return None, None
+    until = max(end for _, end in grants)
+    run_end = None
+    for start, end in grants:
+        if run_end is None:
+            if start <= now:
+                run_end = end
+        elif start <= run_end:
+            run_end = max(run_end, end)
+    return run_end, until
 
 
 def decide(environment, *, now=None):
@@ -154,6 +181,17 @@ def decide(environment, *, now=None):
                 student_cap=subscription.plan.max_students, period_end=current_period.period_end,
                 reason_code=reason_code,
             )
+
+    # Complimentary access: a gift of the full product from Madar itself (a campaign's free month). It sits
+    # AFTER the paid check on purpose — a teacher who is actually paying is reported (and managed) as paying —
+    # and BEFORE the failed-renewal grace, because a live gift is clean access, not a grace period.
+    complimentary_end, _ = complimentary_window(environment, now)
+    if complimentary_end is not None:
+        return EntitlementDecision(
+            access_granted=True, basis=Basis.COMPLIMENTARY, capabilities=capabilities.COMPLIMENTARY_CAPABILITIES,
+            student_cap=capabilities.COMPLIMENTARY_STUDENT_CAP, period_end=complimentary_end,
+            reason_code=ReasonCode.COMPLIMENTARY_ACTIVE,
+        )
 
     # A single failed renewal does not terminate access (commercial-model
     # §Failed renewal). Until BILL-DEC-05 sets retry/grace numbers, a

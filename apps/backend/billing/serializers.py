@@ -61,6 +61,7 @@ class SubscriptionStatusSerializer(serializers.Serializer):
     needs the plan key and the dates, not row ids."""
 
     plan_key = serializers.CharField(allow_null=True)
+    complimentary_until = serializers.DateTimeField(allow_null=True)
     period_days = serializers.IntegerField(allow_null=True)  # length of one paid period of the current plan
     trial_end = serializers.DateTimeField(allow_null=True)
     current_period_end = serializers.DateTimeField(allow_null=True)

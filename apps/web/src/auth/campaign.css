@@ -1,0 +1,205 @@
+/* Public launch-campaign page (/join/:token). Reuses the auth tokens/cards; only the layout is wider and the
+   hero is new. Colours come from the shared :root tokens. */
+.cmp-auth {
+  align-items: start;
+  justify-items: center;
+}
+.cmp-shell {
+  width: 100%;
+  max-width: 560px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 18px;
+}
+.cmp-shell .auth-logo {
+  margin-block-end: 4px;
+}
+
+/* ---------- hero ---------- */
+.cmp-hero {
+  position: relative;
+  width: 100%;
+  overflow: hidden;
+  color: #fff;
+  border-radius: 26px;
+  padding: 30px clamp(22px, 5vw, 34px);
+  background:
+    radial-gradient(420px 260px at 90% -10%, rgba(194, 203, 211, 0.28), transparent 62%),
+    radial-gradient(360px 240px at 0% 110%, rgba(255, 255, 255, 0.1), transparent 60%),
+    linear-gradient(155deg, #3b4363 0%, var(--navy) 55%, #262c42 100%);
+  box-shadow:
+    0 4px 10px -6px rgba(49, 56, 81, 0.4),
+    0 34px 80px -34px rgba(49, 56, 81, 0.65);
+}
+.cmp-hero::after {
+  content: "";
+  position: absolute;
+  inset-block-start: -120px;
+  inset-inline-start: -120px;
+  width: 300px;
+  height: 300px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: 0 0 0 38px rgba(255, 255, 255, 0.025);
+  pointer-events: none;
+}
+.cmp-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  padding: 4px 12px;
+  border-radius: var(--r-pill);
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+}
+.cmp-title {
+  margin: 14px 0 6px;
+  font-size: clamp(1.45rem, 4.6vw, 1.9rem);
+  line-height: 1.35;
+  font-weight: 700;
+}
+.cmp-desc {
+  margin: 0;
+  color: rgba(255, 255, 255, 0.82);
+  font-size: 0.95rem;
+  white-space: pre-line;
+}
+.cmp-reward {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-block-start: 22px;
+  padding: 14px 18px;
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+}
+.cmp-reward b {
+  font-size: clamp(2.6rem, 11vw, 3.4rem);
+  line-height: 1;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+.cmp-reward span {
+  display: grid;
+  font-size: 1.15rem;
+  font-weight: 700;
+  line-height: 1.35;
+}
+.cmp-reward small {
+  font-size: 0.82rem;
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.78);
+}
+.cmp-tiers {
+  list-style: none;
+  margin: 14px 0 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.cmp-tiers li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.82rem;
+  padding: 5px 12px;
+  border-radius: var(--r-pill);
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+}
+.cmp-tiers i {
+  font-style: normal;
+  opacity: 0.7;
+}
+.cmp-seats {
+  margin-block-start: 20px;
+}
+.cmp-seats-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  font-size: 0.85rem;
+  color: rgba(255, 255, 255, 0.85);
+  margin-block-end: 8px;
+}
+.cmp-seats-top b {
+  font-size: 1rem;
+  color: #fff;
+  font-variant-numeric: tabular-nums;
+}
+.cmp-bar {
+  height: 8px;
+  border-radius: var(--r-pill);
+  background: rgba(255, 255, 255, 0.16);
+  overflow: hidden;
+}
+.cmp-bar i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #cdd6df, #fff);
+  transition: width 0.6s var(--e-out);
+}
+.cmp-seats.low .cmp-bar i {
+  background: linear-gradient(90deg, #f3c26b, #ffe2a6);
+}
+.cmp-seats.low .cmp-seats-top span {
+  color: #ffe2a6;
+  font-weight: 700;
+}
+.cmp-until {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 14px 0 0;
+  font-size: 0.82rem;
+  color: rgba(255, 255, 255, 0.8);
+}
+
+/* ---------- form / success ---------- */
+.cmp-form-card {
+  max-width: 100%;
+}
+.cmp-form-card textarea.inp {
+  resize: vertical;
+  min-height: 84px;
+  font: inherit;
+}
+.cmp-hp {
+  position: absolute;
+  inset-inline-start: -10000px;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+}
+.cmp-done {
+  text-align: center;
+}
+.cmp-msg {
+  margin: 4px 0 0;
+  line-height: 1.95;
+  color: var(--ink);
+  white-space: pre-line;
+}
+.cmp-won {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-block-start: 20px;
+  padding: 10px 18px;
+  border-radius: var(--r-pill);
+  background: var(--ok-bg);
+  color: var(--ok);
+  font-size: 0.95rem;
+}
+@media (prefers-reduced-motion: reduce) {
+  .cmp-bar i {
+    transition: none;
+  }
+}

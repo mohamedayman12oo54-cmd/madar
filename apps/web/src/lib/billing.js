@@ -8,6 +8,9 @@
 
 export const PLAN_ORDER = ["monthly", "term", "yearly"];
 export const TRIAL_DAYS = 16;
+// A free gift from Madar (a campaign's free days). The server sends the end date; the ring needs some length to
+// draw against, and a typical gift is a month.
+export const GIFT_DAYS = 30;
 // Only a fallback for a status that predates `period_days`: the server sends each plan's real length.
 export const PERIOD_DAYS = 30;
 const DAY_MS = 86_400_000;
@@ -75,6 +78,7 @@ export function cycleInfo(sub, now = Date.now()) {
     return { kind, total, left, elapsed, endIso, remainingMs, fraction };
   };
   if (ent.basis === "trial" && sub.trial_end) return build("trial", sub.trial_end, TRIAL_DAYS);
+  if (ent.basis === "complimentary" && sub.complimentary_until) return build("gift", sub.complimentary_until, GIFT_DAYS);
   if (
     ["paid_active", "cancelled_but_paid_through", "payment_failed_pending_policy"].includes(
       ent.basis
@@ -96,7 +100,16 @@ export function accessSummary(sub, now = Date.now()) {
       return {
         tone: cycle.left <= 3 ? "warn" : "good",
         title: "أنت في الفترة التجريبية",
-        text: `متبقٍّ ${cycle.left.toLocaleString("ar-EG")} ${cycle.left === 1 ? "يوم" : "أيام"}، وبها كل المزايا (حتى ${formatCap(ent.student_cap)} طالبًا). لا يُسحب منك شيء تلقائيًا.`,
+        text:
+          `متبقٍّ ${cycle.left.toLocaleString("ar-EG")} ${cycle.left === 1 ? "يوم" : "أيام"}، وبها كل المزايا (حتى ${formatCap(ent.student_cap)} طالبًا). لا يُسحب منك شيء تلقائيًا.` +
+          // A promised gift that starts when the trial ends: say so, so nobody buys a plan they don't need yet.
+          (sub.complimentary_until ? ` ولديك هدية: أيام مجانية إضافية تبدأ بعدها وتستمر حتى ${new Date(sub.complimentary_until).toLocaleDateString("ar-EG")}.` : ""),
+      };
+    case "complimentary":
+      return {
+        tone: cycle && cycle.left <= 3 ? "warn" : "good",
+        title: "هدية من مدار: أيام مجانية بكل المزايا",
+        text: `${cycle ? `متبقٍّ ${cycle.left.toLocaleString("ar-EG")} ${cycle.left === 1 ? "يوم" : "أيام"} ` : ""}بكل المزايا وبدون حد لعدد الطلاب. لا يُسحب منك شيء تلقائيًا، واختر باقة قبل انتهائها لتستمر بلا انقطاع.`,
       };
     case "paid_active":
       return {
@@ -219,11 +232,19 @@ export function bannerFor(sub, now = Date.now()) {
   const ent = sub?.entitlement;
   if (!ent) return null;
   const cycle = cycleInfo(sub, now);
-  if (ent.basis === "trial" && cycle && cycle.left <= 3) {
+  // The trial is about to end but a free gift waits right behind it: nothing to warn about yet.
+  if (ent.basis === "trial" && cycle && cycle.left <= 3 && !sub.complimentary_until) {
     return {
       tone: "warn",
       cta: "اختر باقة",
       text: `تنتهي فترتك التجريبية خلال ${cycle.left.toLocaleString("ar-EG")} ${cycle.left === 1 ? "يوم" : "أيام"}.`,
+    };
+  }
+  if (ent.basis === "complimentary" && cycle && cycle.left <= 3) {
+    return {
+      tone: "warn",
+      cta: "اختر باقة",
+      text: `تنتهي أيامك المجانية خلال ${cycle.left.toLocaleString("ar-EG")} ${cycle.left === 1 ? "يوم" : "أيام"}.`,
     };
   }
   if (ent.basis === "payment_failed_pending_policy")

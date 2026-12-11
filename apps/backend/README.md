@@ -100,6 +100,17 @@ AI monitoring, notifications, reports, audit log, system health and settings. Ap
   "delivered". Sending is refused (409) when VAPID keys are not configured.
 * **Finance** is read-only (no write endpoint exists); card tokens / agreement ids are never selected.
 
+## Launch campaigns (`campaigns` app, Control Center → «الحملات»)
+
+The team publishes a public link; teachers fill a short form on it; the first N are accepted and rewarded with free days.
+
+* **Public** (`/api/v1/campaigns/<token>/` and `.../submit/`, page `/join/<token>`): shows the offer and adds ONE application. The token is a 192-bit bearer secret; a draft and an unknown link answer the same 404. Throttled per IP, per phone and per link; a honeypot field swallows bots; a phone/email that already applied gets the same answer as a new one (no oracle).
+* **Capacity is exact**: `submit` runs under a row lock on the campaign, so two teachers racing for the last seat cannot both win. A cancelled application frees its seat.
+* **The reward is free access, not money**: it is handed to `billing.services.grant_complimentary_days`, which writes a `ComplimentaryGrant` window (idempotent by `(source, source_ref)`, stacked AFTER the running trial/paid period so nothing is wasted). `entitlements.decide()` reads it as basis `complimentary` — every capability, no student cap. No payment, period or amount-owed row is ever created for it. A percentage off a paid plan is deliberately not built (it would touch the Kashier charge path).
+* **Who is rewarded**: a teacher who already has an account is rewarded at once (by phone or email). Someone who applies first is `reserved`; at signup the reward is claimed ONLY for the contact they proved by OTP (a phone code proves the phone, an email code the email), so nobody can steal another person's reservation by signing up with their number. A campaign problem can never block signup.
+* **Tiers**: optional bigger gifts by `students_count`, computed server-side at submission and stored on the application.
+* **Team side**: `campaigns.view` / `campaigns.manage` (the built-in `admin` role gets both via migration `control/0004`; `super_admin` always has everything). Create/edit/publish/pause/close, rotate the link (kills the old one at once), list/filter applicants, cancel a reserved application, CSV export (needs `manage`, formula-safe). Opening the applicant list and every change are audited.
+
 ## What I added beyond the given screens (and why)
 The provided frontend has no teacher dashboard, so **there was no screen
 anywhere that actually creates a student record for the Claim flow to

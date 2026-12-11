@@ -53,6 +53,12 @@ PLAN_CAPABILITIES = {
 TRIAL_CAPABILITIES = ALL_CAPABILITIES
 TRIAL_STUDENT_CAP = 250
 
+# A complimentary grant (billing.ComplimentaryGrant, e.g. a launch campaign's free month) is a gift of the full
+# product, so it behaves like a paid plan: every feature and NO student cap. Named here so the number lives next
+# to the trial's and the plans', not buried in the decision code.
+COMPLIMENTARY_CAPABILITIES = ALL_CAPABILITIES
+COMPLIMENTARY_STUDENT_CAP = None
+
 
 def capabilities_for_plan(plan_key):
     """Return the frozenset of capability keys the given Plan.Key grants.

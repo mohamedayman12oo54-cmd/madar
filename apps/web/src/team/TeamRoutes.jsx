@@ -10,6 +10,7 @@ const U = (name) => lazy(() => import("./pages/UsersPages.jsx").then((m) => ({ d
 const T = (name) => lazy(() => import("./pages/TeamPages.jsx").then((m) => ({ default: m[name] })));
 const S = (name) => lazy(() => import("./pages/SupportPages.jsx").then((m) => ({ default: m[name] })));
 const B = (name) => lazy(() => import("./pages/BusinessPages.jsx").then((m) => ({ default: m[name] })));
+const K = (name) => lazy(() => import("./pages/CampaignsPages.jsx").then((m) => ({ default: m[name] })));
 const Y = (name) => lazy(() => import("./pages/SystemPages.jsx").then((m) => ({ default: m[name] })));
 
 const UsersPage = U("UsersPage");
@@ -30,6 +31,8 @@ const FinanceOverviewPage = B("FinanceOverviewPage");
 const TransactionsPage = B("TransactionsPage");
 const SubscriptionsPage = B("SubscriptionsPage");
 const PaymentIssuesPage = B("PaymentIssuesPage");
+const CampaignsPage = K("CampaignsPage");
+const CampaignDetailPage = K("CampaignDetailPage");
 const AiPage = B("AiPage");
 const AiDetailPage = B("AiDetailPage");
 const NotificationsPage = B("NotificationsPage");
@@ -84,6 +87,8 @@ export default function TeamRoutes() {
           <Route path="finance/transactions" element={<TransactionsPage />} />
           <Route path="finance/subscriptions" element={<SubscriptionsPage />} />
           <Route path="finance/issues" element={<PaymentIssuesPage />} />
+          <Route path="campaigns" element={<CampaignsPage />} />
+          <Route path="campaigns/:id" element={<CampaignDetailPage />} />
           <Route path="ai" element={<AiPage />} />
           <Route path="ai/:id" element={<AiDetailPage />} />
           <Route path="notifications" element={<NotificationsPage />} />
