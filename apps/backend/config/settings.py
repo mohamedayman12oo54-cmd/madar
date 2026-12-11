@@ -251,6 +251,12 @@ AI_INLINE_WORKERS = env_int("AI_INLINE_WORKERS", 4)   # simultaneous provider ca
 if "test" in sys.argv:
     AI_WORKER_MODE = "external"  # tests drive the worker by hand; threads would race the test transaction
 
+# --- Intelligent Student Monitoring Agent (ai/agent_*.py) ------------------------
+# Global kill-switch. OFF by default and never implied by the presence of users: the agent also needs the
+# `ai.performance_analysis` entitlement and an explicit per-environment activation (ai.AgentActivation).
+# Checked at the API, in the worker and again at intervention execution.
+AGENT_FEATURE_ENABLED = env_bool("AGENT_FEATURE_ENABLED", False)
+
 # --- AI Quiz generation (ai/quiz_contract.py, ai/quiz_prompt.py) ---------------
 # The quiz LANGUAGE has no default: Madar has no language policy yet, so the
 # deployment must choose one explicitly. One of: ar-msa (Modern Standard

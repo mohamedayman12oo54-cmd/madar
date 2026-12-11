@@ -278,7 +278,7 @@ class ExecutionBoundary(SimpleTestCase):
         from . import dispatch, processing
         for module in (processing, dispatch):
             self.assertNotIn("evidence_analysis", inspect.getsource(module))
-        self.assertEqual({k.value for k in AIOperation.Kind}, {"assistant", "state_recommendation", "quiz_generation"})
+        self.assertEqual({k.value for k in AIOperation.Kind}, {"assistant", "state_recommendation", "quiz_generation", "monitoring_agent"})
 
     def test_stage_output_has_no_state_confidence_or_action_fields(self):
         snap = fx.high_attendance_low_academic()

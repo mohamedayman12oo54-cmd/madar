@@ -253,7 +253,7 @@ class ProductionIsolation(SimpleTestCase):
     def test_production_modules_never_import_stage_three(self):
         root = Path(__file__).resolve().parent.parent
         for path in root.rglob("*.py"):
-            if path.name.startswith(("test_", "evidence_")) or "migrations" in path.parts or "venv" in path.parts:
+            if path.name.startswith(("test_", "evidence_", "agent_")) or "migrations" in path.parts or "venv" in path.parts:
                 continue
             for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
                 if isinstance(node, ast.ImportFrom):
@@ -280,7 +280,7 @@ class ProductionIsolation(SimpleTestCase):
         from .models import AIOperation
         from .quiz_contract import QuizGenerationConfig
         from .serializers import AIOperationSerializer
-        self.assertEqual({k.value for k in AIOperation.Kind}, {"assistant", "quiz_generation", "state_recommendation"})
+        self.assertEqual({k.value for k in AIOperation.Kind}, {"assistant", "quiz_generation", "state_recommendation", "monitoring_agent"})
         for name in ("plan", "intervention", "proposal"):
             self.assertFalse(any(name in field for field in AIOperationSerializer.Meta.fields))
         # Quiz pipeline discovery pinned: Stage 03 adds no quiz setting and relies on the fixed existing contract.

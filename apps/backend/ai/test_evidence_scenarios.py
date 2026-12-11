@@ -165,18 +165,18 @@ class ActivationBoundary(SimpleTestCase):
     def test_no_production_operation_kind_or_gate_was_added(self):
         from .models import AIOperation
         from .processing import GATED_KIND_CAPABILITIES
-        self.assertEqual({k.value for k in AIOperation.Kind}, {"assistant", "state_recommendation", "quiz_generation"})
+        self.assertEqual({k.value for k in AIOperation.Kind}, {"assistant", "state_recommendation", "quiz_generation", "monitoring_agent"})
         self.assertEqual({k.value for k in GATED_KIND_CAPABILITIES}, {"state_recommendation", "quiz_generation"})
 
-    def test_no_feature_flag_for_the_agent_exists_yet(self):
+    def test_the_agent_flag_exists_and_is_off_by_default(self):
+        # Stage 04 introduced the single global flag. It is read from the environment and defaults to False; the test
+        # settings never set it, so it must be False here.
         from django.conf import settings
-        markers = ("AI_AGENT", "MONITORING_AGENT", "STUDENT_AGENT", "ISMA", "EVIDENCE", "PERFORMANCE_ANALYSIS", "STATE_RECOMMENDATION")
-        names = [n for n in dir(settings) if n.isupper() and any(m in n for m in markers)]
-        self.assertEqual(names, [], "the feature flag belongs to the later integration task and must not be implied")
+        self.assertFalse(getattr(settings, "AGENT_FEATURE_ENABLED", None) is not False)
 
     def test_nothing_outside_the_evidence_modules_imports_them(self):
         backend = pathlib.Path(__file__).resolve().parent.parent
-        own = {p.name for p in pathlib.Path(__file__).parent.glob("*evidence_*.py")}
+        own = {p.name for p in pathlib.Path(__file__).parent.glob("*evidence_*.py")} | {p.name for p in pathlib.Path(__file__).parent.glob("agent_*.py")} | {p.name for p in pathlib.Path(__file__).parent.glob("test_agent_*.py")}
         offenders = []
         for path in backend.rglob("*.py"):
             if path.name in own or "migrations" in path.parts or "venv" in path.parts:
