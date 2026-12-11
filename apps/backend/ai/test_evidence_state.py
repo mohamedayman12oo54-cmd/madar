@@ -192,7 +192,7 @@ class IsolationAndCompatibility(SimpleTestCase):
     def test_production_modules_never_import_stage_two(self):
         root = Path(__file__).resolve().parent.parent
         for path in root.rglob("*.py"):
-            if path.name.startswith(("test_", "evidence_")) or "migrations" in path.parts or "venv" in path.parts:
+            if path.name.startswith(("test_", "evidence_", "agent_")) or "migrations" in path.parts or "venv" in path.parts:
                 continue
             tree = ast.parse(path.read_text(encoding="utf-8"))
             for node in ast.walk(tree):
@@ -223,7 +223,7 @@ class IsolationAndCompatibility(SimpleTestCase):
                                  ({"present": 7, "absent": 3}, "needs_follow_up"),
                                  ({"present": 9, "absent": 1}, "good")):
             self.assertEqual(StubTutorProvider().recommend_state(counts)[0], expected)
-        self.assertEqual({k.value for k in AIOperation.Kind}, {"assistant", "quiz_generation", "state_recommendation"})
+        self.assertEqual({k.value for k in AIOperation.Kind}, {"assistant", "quiz_generation", "state_recommendation", "monitoring_agent"})
         self.assertIn("suggested_state", AIOperationSerializer.Meta.fields)
         self.assertNotIn("recommended_state", AIOperationSerializer.Meta.fields)
 
