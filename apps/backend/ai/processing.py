@@ -51,6 +51,13 @@ def run_claimed(op_id: int) -> str:
     """Do the work for an operation this caller has ALREADY claimed. -> COMPLETED or FAILED."""
     op = AIOperation.objects.get(pk=op_id)
 
+    if op.kind == AIOperation.Kind.MONITORING_AGENT:
+        # Stage 04 pipeline: it re-validates its own gates (flag, entitlement, activation, authorization) and owns its
+        # persistence (AgentRun); the generic provider path below must never run for it.
+        from ai.agent_pipeline import run_agent_operation
+
+        return run_agent_operation(op)
+
     required_capability = GATED_KIND_CAPABILITIES.get(op.kind)
     if required_capability is not None:
         decision = entitlements.decide(op.environment)
@@ -113,6 +120,13 @@ def run_claimed(op_id: int) -> str:
                 content_title=op.evidence.get("title", "")[:200], operation=op, questions=questions,
             )
         op.save(update_fields=["status", "result", "error", "completed_at", "suggested_state", "sources", "metadata"])
+    if op.kind == AIOperation.Kind.QUIZ_GENERATION:
+        try:  # keep an agent proposal's progress in step with its quiz operation; never affects the operation itself
+            from ai.agent_execution import on_operation_finished
+
+            on_operation_finished(op)
+        except Exception:
+            log.exception("agent: could not sync proposal for op=%s", op.pk)
     return COMPLETED if op.status == AIOperation.Status.COMPLETED else FAILED
 
 

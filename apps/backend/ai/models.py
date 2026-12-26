@@ -49,6 +49,9 @@ class AIOperation(TenantOwnedModel):
         ASSISTANT = "assistant", "المساعد الدراسي"
         STATE_RECOMMENDATION = "state_recommendation", "اقتراح حالة الطالب"
         QUIZ_GENERATION = "quiz_generation", "توليد اختبار"
+        # Intelligent Student Monitoring Agent (Stage 04): one pipeline run. Its input is NOT carried here: the
+        # AgentRun row (ai/agent_models.py) owns snapshot identity, stage outputs and status.
+        MONITORING_AGENT = "monitoring_agent", "وكيل متابعة الطالب"
 
     requested_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="ai_operations")
     kind = models.CharField(max_length=24, choices=Kind.choices, default=Kind.ASSISTANT)
@@ -81,7 +84,7 @@ class AIOperation(TenantOwnedModel):
         ordering = ["-created_at"]
         constraints = [
             models.CheckConstraint(
-                condition=Q(kind__in=["state_recommendation", "quiz_generation"]) | Q(enrollment__isnull=True, month__isnull=True),
+                condition=Q(kind__in=["state_recommendation", "quiz_generation", "monitoring_agent"]) | Q(enrollment__isnull=True, month__isnull=True),
                 name="assistant_operations_never_reference_a_student",
             ),
             models.UniqueConstraint(
@@ -93,3 +96,7 @@ class AIOperation(TenantOwnedModel):
 
     def __str__(self):
         return f"AIOperation#{self.pk} [{self.status}]"
+
+
+# Stage 04 persistence lives in its own module; imported here so Django registers the models with this app.
+from .agent_models import AgentActivation, AgentAuditEvent, AgentRun, InterventionProposal  # noqa: E402,F401
