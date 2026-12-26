@@ -11,8 +11,8 @@ from dataclasses import dataclass, field
 from .evidence_analysis import EvidenceAnalysisResult
 from .evidence_analysis_contract import (
     FINDING_CATEGORIES, MIN_ARABIC_SHARE, SCHEMA_VERSION as STAGE_ONE_SCHEMA_VERSION, _no_duplicate_keys, _reject_constant,
-    _strip_format_chars, _words, _IMPROVE, _DECLINE, _STABLE, _PERSISTENT_WORDS,
-    _RECURRING_WORDS, check_schema_supported, numbers_in_text, parse_evidence_analysis,
+    _strip_format_chars, _IMPROVE, _DECLINE, _STABLE, _PERSISTENT_WORDS,
+    _RECURRING_WORDS, check_schema_supported, numbers_in_text, parse_evidence_analysis, temporal_claim_words,
     validate_against_schema,
 )
 from .evidence_policy import ACADEMIC_INDICATORS, ConflictStatus, Eligibility, PerformanceLevel, Persistence, Trend
@@ -154,7 +154,7 @@ def _check_text(text, label, snapshot, cited, errors):
     allowed_numbers = set(snapshot.global_numbers()).union(*(e.numbers for e in cited))
     if any(n not in allowed_numbers for n in numbers_in_text(plain)):
         errors.append(label + ": UNSUPPORTED_NUMBER_HEURISTIC")
-    words = _words(plain)
+    words = temporal_claim_words(plain)
     trends = {e.trend for e in cited if e.kind == KIND_TREND and e.trend != Trend.UNKNOWN}
     persistence = set().union(*(e.persistence_set for e in cited if e.kind == KIND_PERSISTENCE))
     if words & _IMPROVE and not (trends & POSITIVE or Persistence.RESOLVING in persistence):
@@ -167,6 +167,31 @@ def _check_text(text, label, snapshot, cited, errors):
         errors.append(label + ": UNSUPPORTED_PERSISTENCE_HEURISTIC")
     if words & _RECURRING_WORDS and not persistence & PROBLEMS:
         errors.append(label + ": UNSUPPORTED_RECURRENCE_HEURISTIC")
+
+
+FACTOR_TYPES = tuple(OUTPUT_JSON_SCHEMA["properties"]["recommendation_factors"]["items"]["properties"]["factor_type"]["enum"])
+
+
+def supportable_factor_types(snapshot):
+    """Factor types the snapshot's ELIGIBLE evidence can support at all (same rule as `factor_supported`)."""
+    eligible = [e for e in snapshot.evidence_index().values()
+                if e.eligibility == Eligibility.ELIGIBLE and not (e.kind == KIND_TREND and e.trend == Trend.UNKNOWN)]
+    return tuple(kind for kind in FACTOR_TYPES if factor_supported(kind, eligible, snapshot))
+
+
+def _check_grounding(data, snapshot, decision, errors):
+    """Stage 05-A hardening (STATE_RECOMMENDATION.md, "Recommendation grounding"). Not a schema change: the supplied
+    schema still permits an empty array, which is required for snapshots whose eligible evidence supports NO factor type
+    (e.g. only MODERATE levels and no determined trend) — there is no factor type for MODERATE performance.
+    * A COMPLETED recommendation must carry at least one factor whenever any factor type is supportable.
+    * AT_RISK must carry a factor citing evidence of a verified academic risk path."""
+    factors = data["recommendation_factors"]
+    if not factors and supportable_factor_types(snapshot):
+        errors.append("COMPLETED_REQUIRES_RECOMMENDATION_FACTOR")
+    if data["recommended_state"] == EducationalState.AT_RISK and decision.risk_paths:
+        risk_refs = {ref for path in decision.risk_paths for ref in path.evidence_refs}
+        if not any(set(f["evidence_refs"]) & risk_refs for f in factors):
+            errors.append("AT_RISK_REQUIRES_RISK_PATH_FACTOR")
 
 
 def parse_state_recommendation(raw, snapshot, analysis):
@@ -237,6 +262,8 @@ def parse_state_recommendation(raw, snapshot, analysis):
             if not factor_supported(kind, finding_items, snapshot):
                 out.errors.append(label + ": FINDING_DOES_NOT_SUPPORT_FACTOR")
         _check_text(factor["description"], label, snapshot, cited, out.errors)
+    if data["recommendation_status"] == "COMPLETED":
+        _check_grounding(data, snapshot, decision, out.errors)
     if not out.errors:
         out.result = data
     out.errors = out.errors[:12]

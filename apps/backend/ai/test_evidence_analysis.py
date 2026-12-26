@@ -128,13 +128,13 @@ class ProviderFailures(SimpleTestCase):
         self.assertEqual(self.fail(err).metadata["provider_attempts"], 3)
 
     def test_client_construction_failure_is_a_config_failure(self):
-        with mock.patch.object(evidence_analysis, "get_llm_client", side_effect=LLMConfigError("no key")):
+        with mock.patch.object(evidence_analysis, "get_agent_llm_client", side_effect=LLMConfigError("no key")):
             with self.assertRaises(EvidenceAnalysisError) as ctx:
                 EvidenceAnalysisService().analyze(self.snap)
         self.assertEqual(ctx.exception.category, "config")
 
     def test_injected_client_means_no_default_client_is_built(self):
-        with mock.patch.object(evidence_analysis, "get_llm_client", side_effect=AssertionError("must not be called")):
+        with mock.patch.object(evidence_analysis, "get_agent_llm_client", side_effect=AssertionError("must not be called")):
             EvidenceAnalysisService(client=FakeClient(reply(valid_for(self.snap)))).analyze(self.snap)
 
 

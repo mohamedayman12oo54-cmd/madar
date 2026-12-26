@@ -24,11 +24,13 @@ from django.utils import timezone
 
 from . import agent_gates
 from .agent_collectors import CollectionScopeError, collect_snapshot, scope_for
+from .agent_llm import RecordingClient, get_agent_llm_client, stage_output_limits
 from .agent_models import AgentAuditEvent, AgentRun, AutonomyMode, InterventionProposal
 from .evidence_analysis import EvidenceAnalysisService
 from .evidence_intervention import InterventionPlanningService
 from .evidence_intervention_policy import ContentOption, HistoryItem, InterventionContext
 from .evidence_state import StateRecommendationService
+from .llm import LLMError
 from .models import AIOperation
 
 log = logging.getLogger(__name__)
@@ -55,35 +57,62 @@ def _category(exc):
     return getattr(exc, "category", None) or "unexpected"
 
 
-def run_stages(snapshot, context, *, client=None) -> StageOutcome:
-    """Run Stage 01 -> 02 -> 03 on one snapshot. No database access."""
+def _with_calls(meta, recorder, stage):
+    """Attach the stage's provider-call metadata (usage / latency / attempts; never text or key) to its metadata."""
+    return {**(meta if isinstance(meta, dict) else {}), "llm_calls": [r.to_dict() for r in recorder.records_for(stage)]}
+
+
+def run_stages(snapshot, context, *, client=None, run_id="") -> StageOutcome:
+    """Run Stage 01 -> 02 -> 03 on one snapshot. No database access.
+
+    Without an injected `client`, the Monitoring Agent's OWN provider is built once (`ai.agent_llm`, AGENT_LLM_*) and
+    shared by the three stages. It never falls back to the AI Quiz / Gemini provider: an unusable agent configuration is
+    an explicit Stage 01 `config` failure with no provider call."""
     out = StageOutcome()
     try:
-        one = EvidenceAnalysisService(client=client).analyze(snapshot)
+        limits = stage_output_limits()               # AGENT_LLM_STAGE0x_MAX_OUTPUT_TOKENS (blank -> global cap)
+    except LLMError as exc:
+        out.status, out.failure_stage, out.failure_category = AgentRun.Status.FAILED, "stage_01", exc.category
+        out.metadata["stage_01"] = {"validation": "failed", "failure_category": exc.category, "provider_called": False}
+        return out
+    if client is None:
+        try:
+            client = get_agent_llm_client()
+        except LLMError as exc:
+            log.warning("agent: monitoring-agent provider unavailable category=%s", exc.category)
+            out.status, out.failure_stage, out.failure_category = AgentRun.Status.FAILED, "stage_01", exc.category
+            out.metadata["stage_01"] = {"validation": "failed", "failure_category": exc.category, "provider_called": False}
+            return out
+    recorder = client if isinstance(client, RecordingClient) else RecordingClient(client, run_id=run_id)
+    try:
+        with recorder.stage("stage_01"):
+            one = EvidenceAnalysisService(client=recorder, max_output_tokens=limits.get("stage_01")).analyze(snapshot)
     except Exception as exc:
         log.warning("agent: stage 01 failed category=%s type=%s", _category(exc), type(exc).__name__)
         out.status, out.failure_stage, out.failure_category = AgentRun.Status.FAILED, "stage_01", _category(exc)
-        out.metadata["stage_01"] = getattr(exc, "metadata", {})
+        out.metadata["stage_01"] = _with_calls(getattr(exc, "metadata", {}), recorder, "stage_01")
         return out
-    out.stage_one, out.metadata["stage_01"] = one.result, one.metadata
+    out.stage_one, out.metadata["stage_01"] = one.result, _with_calls(one.metadata, recorder, "stage_01")
     # Stage 02 decides deterministically (inside the service) whether the evidence permits a classification; when it
     # does not, the model is NOT called and an INSUFFICIENT_EVIDENCE result is returned.
     try:
-        two = StateRecommendationService(client=client).recommend(snapshot, one)
+        with recorder.stage("stage_02"):
+            two = StateRecommendationService(client=recorder, max_output_tokens=limits.get("stage_02")).recommend(snapshot, one)
     except Exception as exc:
         log.warning("agent: stage 02 failed category=%s type=%s", _category(exc), type(exc).__name__)
         out.status, out.failure_stage, out.failure_category = AgentRun.Status.PARTIAL, "stage_02", _category(exc)
-        out.metadata["stage_02"] = getattr(exc, "metadata", {})
+        out.metadata["stage_02"] = _with_calls(getattr(exc, "metadata", {}), recorder, "stage_02")
         return out
-    out.stage_two, out.metadata["stage_02"] = two.result, two.metadata
+    out.stage_two, out.metadata["stage_02"] = two.result, _with_calls(two.metadata, recorder, "stage_02")
     try:
-        three = InterventionPlanningService(client=client).plan(snapshot, one, two, context)
+        with recorder.stage("stage_03"):
+            three = InterventionPlanningService(client=recorder, max_output_tokens=limits.get("stage_03")).plan(snapshot, one, two, context)
     except Exception as exc:
         log.warning("agent: stage 03 failed category=%s type=%s", _category(exc), type(exc).__name__)
         out.status, out.failure_stage, out.failure_category = AgentRun.Status.PARTIAL, "stage_03", _category(exc)
-        out.metadata["stage_03"] = getattr(exc, "metadata", {})
+        out.metadata["stage_03"] = _with_calls(getattr(exc, "metadata", {}), recorder, "stage_03")
         return out
-    out.stage_three, out.metadata["stage_03"] = three.result, three.metadata
+    out.stage_three, out.metadata["stage_03"] = three.result, _with_calls(three.metadata, recorder, "stage_03")
     return out
 
 
@@ -192,7 +221,7 @@ def run_agent_operation(op, *, client=None, now=None):
     except Exception as exc:
         log.exception("agent: stage 00 failed type=%s", type(exc).__name__)
         return _stop(run, op, AgentRun.Status.FAILED, "collection_failed", now, stage="stage_00")
-    outcome = run_stages(snapshot, context, client=client)         # slow, OUTSIDE any transaction
+    outcome = run_stages(snapshot, context, client=client, run_id=f"agent-run.{run.pk}")         # slow, OUTSIDE any transaction
     # The flag / entitlement / activation may have been withdrawn while the model was working: do not publish then.
     again = agent_gates.check_gates(run.environment, requester=run.requested_by, enrollment=run.enrollment)
     if not again:

@@ -84,3 +84,10 @@ separate, labelled objects; there is no confidence figure. Refusals return `{cod
 * Parent approvals, notifications for proposals, topic-level evidence, content relevance, comparability assertions: no backend support.
 * Concurrency (row locks, simultaneous quota requests) is designed for PostgreSQL but was **not executed** on PostgreSQL.
 * Semantic correctness of model prose is not guaranteed by structural/lexical validation; a teacher reviews every result.
+
+## Stage 05-A — independent provider and evaluation
+
+The three stages now obtain their client from `ai.agent_llm.get_agent_llm_client()` (AGENT_LLM_* settings, OpenAI-compatible
+adapter), never from the AI Quiz / Gemini client; `run_stages` builds it once per run and records `llm_calls` (usage, latency,
+attempts) in each stage's metadata. Missing agent credentials are an explicit Stage 01 `config` failure, never a Gemini fallback.
+Evaluation harness, dataset and CLI: see [AGENT_EVALUATION.md](AGENT_EVALUATION.md).

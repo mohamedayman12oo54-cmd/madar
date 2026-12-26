@@ -12,11 +12,14 @@ from .evidence_state_policy import StateInputError
 from .test_evidence_state_policy import persistent_exam
 
 
-def output(state="NEEDS_FOLLOW_UP", **changes):
+def output(state="NEEDS_FOLLOW_UP", snap=None, **changes):
+    """A model output. Unless factors are given explicitly, they are the GROUNDED factors of `snap` (default: the
+    module's main fixture), because a COMPLETED recommendation must cite a factor whenever one is supportable."""
+    factors = fx.grounded_factors(snap or fx.high_attendance_low_academic()) if state is not None else []
     return {"recommendation_status": "COMPLETED", "recommended_state": state,
             "summary": "تشير الأدلة المتاحة إلى حاجة تعليمية تستحق المتابعة.",
             "justification": "تستند التوصية إلى الأدلة التعليمية المتاحة، ويبقى القرار النهائي للمعلم.",
-            "recommendation_factors": [], "limitations": [], **changes}
+            "recommendation_factors": factors, "limitations": [], **changes}
 
 
 def factor(kind, *refs, findings=(), description="توضح السجلات المتاحة هذا الجانب التعليمي."):
@@ -69,8 +72,9 @@ class Contract(SimpleTestCase):
     def test_states_outside_candidates_and_unverified_risk_are_rejected(self):
         self.assertFalse(self.check(output("GOOD")).ok)
         self.assertFalse(self.check(output("AT_RISK")).ok)
-        self.assertTrue(self.check(output("AT_RISK"), fx.severe_academic_weakness()).ok)
-        self.assertTrue(self.check(output(), fx.severe_academic_weakness()).ok)
+        severe = fx.severe_academic_weakness()
+        self.assertTrue(self.check(output("AT_RISK", snap=severe), severe).ok)
+        self.assertTrue(self.check(output(snap=severe), severe).ok)
 
     def test_valid_academic_engagement_and_finding_refs(self):
         stage = fx.empty_output(self.snap)
@@ -175,3 +179,50 @@ class Contract(SimpleTestCase):
     def test_known_numeric_limitation_summary_can_misattribute_a_real_number(self):
         self.assertTrue(self.check(output(summary="بلغت نتيجة الاختبار 95 بالمئة.")).ok)
         # 95 is attendance, not an exam score. Literal checks are NOT attribution validation.
+
+
+class RecommendationGrounding(SimpleTestCase):
+    """Stage 05-A hardening: a COMPLETED recommendation must be grounded (see STATE_RECOMMENDATION.md)."""
+
+    def check(self, payload, snap):
+        return parse_state_recommendation(json.dumps(payload, ensure_ascii=False), snap, fx.empty_output(snap))
+
+    def errors(self, payload, snap):
+        return self.check(payload, snap).errors
+
+    def test_completed_recommendation_without_factors_is_rejected_when_a_factor_is_supportable(self):
+        for state, snap in (("NEEDS_FOLLOW_UP", fx.high_attendance_low_academic()), ("GOOD", fx.high_academic_and_engagement()),
+                            ("AT_RISK", fx.severe_academic_weakness())):
+            with self.subTest(state=state):
+                self.assertIn("COMPLETED_REQUIRES_RECOMMENDATION_FACTOR",
+                              self.errors(output(state, recommendation_factors=[]), snap))
+                self.assertTrue(self.check(output(state, snap=snap), snap).ok)
+
+    def test_at_risk_must_cite_risk_path_evidence(self):
+        snap = fx.snapshot(indicators=[(fx.EX, 42, 5), (fx.QZ, 45, 8), (fx.AT, 95, 10)], comparability=True, persistence=[
+            fx.persistence(fx.EX, fx.persistence_period(2, 45, 5), fx.persistence_period(1, 40, 5),
+                           fx.persistence_period(0, 42, 5), comparable=True)])
+        unrelated = [factor("ENGAGEMENT_STRENGTH", "ev.attendance"), factor("ACADEMIC_WEAKNESS", "ev.ai_quizzes")]
+        self.assertIn("AT_RISK_REQUIRES_RISK_PATH_FACTOR", self.errors(output("AT_RISK", recommendation_factors=unrelated), snap))
+        grounded = output("AT_RISK", snap=snap)["recommendation_factors"]
+        self.assertIn("PERSISTENT_PROBLEM", {f["factor_type"] for f in grounded})
+        self.assertTrue(self.check(output("AT_RISK", recommendation_factors=grounded), snap).ok)
+
+    def test_unsupported_or_fabricated_grounding_is_still_rejected(self):
+        snap = fx.high_attendance_low_academic()
+        for bad in ([factor("ACADEMIC_STRENGTH", "ev.official_exams")],          # exams are LOW: not a strength
+                    [factor("ACADEMIC_WEAKNESS", "ev.fabricated")],              # unknown evidence
+                    [factor("NEGATIVE_TREND", "ev.official_exams")]):            # no determined comparison
+            with self.subTest(bad=bad):
+                self.assertFalse(self.check(output(recommendation_factors=bad), snap).ok)
+
+    def test_documented_exception_snapshots_with_no_supportable_factor_may_have_none(self):
+        from .evidence_state_contract import supportable_factor_types
+        snap = fx.moderate_academic()                                            # every level MODERATE, no trend
+        self.assertEqual(supportable_factor_types(snap), ())
+        self.assertTrue(self.check(output("NEEDS_FOLLOW_UP", recommendation_factors=[]), snap).ok)
+        self.assertTrue(self.check(output("GOOD", recommendation_factors=[]), snap).ok)
+
+    def test_the_supplied_schema_itself_is_unchanged(self):
+        items = OUTPUT_JSON_SCHEMA["properties"]["recommendation_factors"]
+        self.assertNotIn("minItems", items)                                      # grounding is a validator rule

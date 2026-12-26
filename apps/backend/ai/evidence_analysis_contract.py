@@ -448,6 +448,28 @@ _LOW_WORDS = _stems(("منخفض", "منخفضة", "ضعيف", "ضعيفة", "م
 # Evaluative wording a limited factual observation (INSUFFICIENT evidence) must not use. Heuristic, keyword-based.
 _EVALUATIVE_WORDS = _stems(("انتظام", "منتظم", "منتظمة", "التزام", "ملتزم", "ملتزمة", "يتميز", "متميز", "متميزة", "ممتاز", "ممتازة",
                             "متفوق", "مرتفع", "مرتفعة", "عالي", "عالية", "منخفض", "منخفضة", "ضعيف", "ضعيفة", "جيد", "جيدة"))
+# Stage 05-B: a clause that only states that temporal evidence is UNAVAILABLE ("لا تتوفر مقارنة تاريخية لتحديد التحسن أو
+# التراجع") makes no change / stability / persistence claim. It must contain BOTH an unavailability marker AND a reference
+# to historical evidence; "لا يوجد تحسن" (no improvement) or "لم يتراجع" (did not decline) remain claims. Matched on
+# normalised text, clause by clause, so "...، لكن الأداء تحسن" is still checked.
+_UNAVAILABLE = re.compile(r"(?:^|\s)(?:لا تتوفر|لا يتوفر|لم تتوفر|لم يتوفر|لا توجد|لا يوجد|غير متاح|غير متوفر|عدم توفر"
+                          r"|عدم وجود|تعذر|يتعذر|لا يمكن|لا تسمح|لا تتيح|غياب|بدون|دون)")
+_HISTORY_REF = re.compile(r"مقارن|تاريخي|سابق|فتره|فترات|استمراري|اتجاه")
+_CLAUSE_BREAK = re.compile(r"[.!?؟;؛,،\n]+|\s(?:لكن|ولكن|غير أن|إلا أن|الا ان|بينما|في حين)\s")
+
+
+def temporal_claim_words(text):
+    """`_words(text)` restricted to clauses that ASSERT something: words inside a clause stating that historical
+    evidence is unavailable are dropped. Used only by the temporal / persistence keyword checks."""
+    out = set()
+    for clause in _CLAUSE_BREAK.split(str(text)):
+        norm = normalize_text(clause)
+        if norm and _UNAVAILABLE.search(norm) and _HISTORY_REF.search(norm):
+            continue
+        out |= _words(clause)
+    return out
+
+
 _IMPROVING_TRENDS = {Trend.IMPROVING, Trend.SIGNIFICANTLY_IMPROVING}
 _DECLINING_TRENDS = {Trend.DECLINING, Trend.SIGNIFICANTLY_DECLINING}
 
@@ -487,7 +509,7 @@ def _strip_format_chars(text):
 
 def _check_text(description, where, snapshot, cited, errs, *, problem_claims=False):
     description = _strip_format_chars(description)
-    words = _words(description)
+    words = temporal_claim_words(description)
     foreign = sorted({n for n in numbers_in_text(description) if n not in _allowed_numbers(snapshot, cited)})
     if foreign:
         errs.append(f"{where}: description contains number(s) not in the cited evidence: "

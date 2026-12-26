@@ -224,7 +224,30 @@ Tests explicitly demonstrate that a valid reference does not prove a sentence's 
 and that a summary can misattribute a real attendance value to an exam. No comprehensive
 semantic grounding, Arabic quality, fairness or educational validity is claimed.
 
-The supplied schema allows empty factors/limitations; no unapproved minimum was added.
+The supplied schema allows empty factors/limitations; no unapproved minimum was added to the SCHEMA.
+
+### Recommendation grounding (Stage 05-A hardening)
+
+Discrepancy found: the approved Stage 02 prompt requires the model to "identify the most relevant academic and
+engagement factors" and to "provide concise recommendation factors", but the supplied schema has no `minItems` and the
+validator accepted a COMPLETED recommendation, including AT_RISK, with `recommendation_factors: []`. Such a result is
+not grounded in any cited evidence.
+
+A plain `minItems: 1` cannot be adopted: the factor enum has no type for MODERATE performance, so a snapshot whose eligible
+evidence is entirely MODERATE with no determined trend, persistence or conflict (e.g. `moderate_academic`) supports NO
+factor, and a mandatory factor would make every COMPLETED recommendation for it impossible (forcing INCONSISTENT_INPUT).
+
+Correction (validator only; the supplied six-field schema is unchanged):
+
+* `COMPLETED_REQUIRES_RECOMMENDATION_FACTOR`: a COMPLETED recommendation must contain at least one valid factor whenever
+  the snapshot's eligible evidence supports at least one factor type (`supportable_factor_types`).
+* `AT_RISK_REQUIRES_RISK_PATH_FACTOR`: AT_RISK must contain a factor citing evidence of a verified academic risk path.
+* Documented exception: when no factor type is supportable, an empty array remains valid. Whether such snapshots should
+  instead receive a MODERATE-level factor type (a schema change) is an open product decision.
+
+Every existing factor rule (existence, eligibility, type support, finding closure, text heuristics) still applies, so an
+unsupported or fabricated factor never satisfies the requirement. Fixtures modelling a valid completed recommendation
+now carry grounded factors (`evidence_testing.grounded_factors`).
 Backend limitation codes remain visible even if model prose omits an important limitation.
 Snapshot IDs and revalidation are not cryptographic authenticity or tenant authorization.
 Typed snapshots and historical records must originate from trusted authorized backend code.

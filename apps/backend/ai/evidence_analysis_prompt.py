@@ -38,7 +38,7 @@ from .evidence_snapshot import EvidenceSnapshot
 
 PROMPT_ID = "MADAR-SR-EA-001"
 PROMPT_VERSION = "1.0.0"
-RUNTIME_TEMPLATE_VERSION = "evidence-analysis-runtime-2.1.0"
+RUNTIME_TEMPLATE_VERSION = "evidence-analysis-runtime-2.2.0"
 
 # ---------------------------------------------------------------------------------------------------------------
 # LAYER 1 — the supplied production system prompt, verbatim (MADAR-SR-EA-001, version 1.0.0, English; the
@@ -523,7 +523,10 @@ RUNTIME OUTPUT RULES (this deployment's field semantics; they never relax the ru
 10. "topic_level_findings": only when topic_level_evidence.status is AVAILABLE; use the exact "topic_ref", cite that topic's ELIGIBLE item, and set "finding_type" to that item's "signal". Otherwise return [].
 11. "limitations": the "type" must be true of its "affected_metrics" in the snapshot. MISSING_DATA / LIMITED_EVIDENCE / STALE_DATA / INVALID_DATA name only metrics whose evidence_eligibility is exactly that (and must name at least one). MISSING_HISTORY: metrics without a usable historical comparison or persistence assessment. INCOMPARABLE_PERIODS: metrics whose comparison periods are incomparable. MISSING_TOPIC_EVIDENCE: no eligible topic evidence. UNRESOLVED_CONFLICT: only when material_academic_conflict.status is DETECTED, UNKNOWN or NOT_COMPARABLE. INSUFFICIENT_EVIDENCE: only when overall sufficiency is INSUFFICIENT or LOW.
 12. "analysis_status": overall sufficiency INSUFFICIENT => INSUFFICIENT_DATA; LOW => LIMITED_ANALYSIS; MODERATE or HIGH => COMPLETED. When sufficiency is INSUFFICIENT, strengths, weaknesses, conflicting_indicators and topic_level_findings must be [], and detected_patterns may contain only a narrowly scoped, factual, descriptive OBSERVATION (claim_type OBSERVATION, the metric's own category) about a LIMITED metric, citing that metric's evidence_id, with no evaluative or interpretive wording (for example: that the student attended the single recorded session and that data are insufficient to assess regularity — never that attendance is regular or high), together with a LIMITED_EVIDENCE limitation naming each such metric and an INSUFFICIENT_EVIDENCE limitation.
-13. Never write an educational state or its label, a recommendation, an intervention, a schedule, or a confidence figure. Add no field that the schema does not define."""
+13. Never write an educational state or its label, a recommendation, an intervention, a schedule, or a confidence figure. Add no field that the schema does not define.
+14. Be concise. Report only the most educationally significant supported findings: normally at most 3 strengths, 3 weaknesses, 3 detected_patterns, 2 conflicting_indicators and 3 topic_level_findings. Never restate one finding in different words and never add a finding to fill a slot; return [] when nothing is supported. Each description is one or two short sentences. These are output targets: never omit a weakness that is part of a verified risk path, and never omit a limitation that rule 11 or 12 requires.
+15. Interpret the backend's performance levels, trends, persistence classifications, sufficiency and conflict status; never recalculate them. Analyse only the five metrics, their verified history and verified topic evidence. Never speculate about causes, hypothetical scenarios, or psychological, medical or behavioural conditions.
+16. A limitation states only what is unavailable or unusable (for MISSING_HISTORY: that no usable comparison or persistence assessment exists); it never uses improvement, decline, stability, persistence or recurrence wording. A MODERATE level is neither high nor low: never describe it with high or low wording."""
 
 
 class PromptConstructionError(ValueError):
@@ -557,7 +560,8 @@ _ESCAPES = (("<", "\\u003c"), (">", "\\u003e"), ("&", "\\u0026"), (" ", "\\u20
 def safe_json(value) -> str:
     """Deterministic JSON text that cannot contain a literal tag or line-separator character: `<`, `>`, `&`, U+2028 and
     U+2029 become \\uXXXX escapes (equal when parsed back)."""
-    text = json.dumps(value, ensure_ascii=False, indent=2)
+    # Compact (no indentation, no spaces after separators): Stage 05-B optimisation, same content when parsed back.
+    text = json.dumps(value, ensure_ascii=False, separators=(",", ":"))
     for char, escape in _ESCAPES:
         text = text.replace(char, escape)
     return text
