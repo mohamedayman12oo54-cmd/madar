@@ -33,6 +33,7 @@ PUBLIC = {
     "api/v1/auth/otp/<str:flow>/verify/", "api/v1/auth/otp/<str:flow>/resend/",
     "api/v1/academics/register/<str:token>/", "api/v1/academics/register/<str:token>/submit/",
     "api/v1/scheduling/checkin/<str:token>/", "api/v1/scheduling/checkin/<str:token>/submit/",
+    "api/v1/scheduling/class-pass/",  # guardian's signed one-lesson pass from the reminder notification
     "api/v1/campaigns/<str:token>/", "api/v1/campaigns/<str:token>/submit/",
     "api/v1/billing/webhooks/kashier/",
     "api/v1/content/stream/", "api/v1/content/document/",
@@ -78,7 +79,7 @@ class RouteInventoryTests(TestCase):
         self.assertFalse(PUBLIC - set(ROUTES), "the public list names routes that do not exist (stale entry)")
 
     def test_the_public_list_is_exactly_the_reviewed_set(self):
-        self.assertEqual(len(PUBLIC), 28)
+        self.assertEqual(len(PUBLIC), 29)
 
 
 class AnonymousSweepTests(TestCase):

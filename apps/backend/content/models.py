@@ -7,6 +7,7 @@ with no target is a private draft nobody can see. PUBLISHING is the explicit
 step that fires the "new video available" notification, once.
 """
 from django.core.exceptions import ValidationError
+import hashlib
 import uuid
 
 from django.conf import settings
@@ -91,6 +92,22 @@ class ContentItem(TenantOwnedModel):
 
     def clean(self):
         pass
+
+    @property
+    def media_version(self):
+        """Changes whenever the video itself is replaced; empty when there is nothing to watch."""
+        if self.video_file:
+            source = self.video_file.name
+        elif self.video_provider != "none" and self.video_ref:
+            source = f"{self.video_provider}:{self.video_ref}"
+        else:
+            return ""
+        return hashlib.sha256(source.encode()).hexdigest()[:16]
+
+    @property
+    def tracking(self):
+        """External embeds report nothing back, so their 0% means "unknown", not "not watched"."""
+        return "full" if self.video_file else "none"
 
     def audience(self):
         """ACTIVE enrollments who may watch this item.
@@ -188,6 +205,10 @@ class VideoProgress(TenantOwnedModel):
     duration_seconds = models.PositiveIntegerField(default=0)
     percent = models.PositiveSmallIntegerField(default=0)
     completed = models.BooleanField(default=False)
+    # `percent` is the furthest point reached; these two record what was actually played.
+    watched_ranges = models.JSONField(default=list, blank=True)
+    watched_percent = models.PositiveSmallIntegerField(default=0)
+    media_version = models.CharField(max_length=16, blank=True)
     started_at = models.DateTimeField(auto_now_add=True)
     last_watched_at = models.DateTimeField(auto_now=True)
 
@@ -215,6 +236,42 @@ class VideoProgress(TenantOwnedModel):
 
     def __str__(self):
         return f"{self.enrollment} · {self.item} · {self.percent}%"
+
+
+class WatchSession(TenantOwnedModel):
+    """One visit to a lesson: the history that `VideoProgress` (latest state only) cannot give."""
+    item = models.ForeignKey(ContentItem, on_delete=models.SET_NULL, null=True, related_name="watch_sessions")
+    item_ref = models.PositiveBigIntegerField()  # survives deleting the video
+    enrollment = models.ForeignKey(Enrollment, on_delete=models.CASCADE, related_name="watch_sessions")
+    session_key = models.CharField(max_length=36)
+    media_version = models.CharField(max_length=16)
+    watched_ranges = models.JSONField(default=list, blank=True)
+    watched_seconds = models.PositiveIntegerField(default=0)
+    position_seconds = models.PositiveIntegerField(default=0)
+    started_at = models.DateTimeField(auto_now_add=True)
+    last_event_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-started_at"]
+        constraints = [models.UniqueConstraint(fields=["enrollment", "item", "session_key"],
+                                               name="uniq_watch_session")]
+
+
+class ContentAvailability(TenantOwnedModel):
+    """A period during which one student could watch one video. Maintained by content.availability."""
+    item = models.ForeignKey(ContentItem, on_delete=models.SET_NULL, null=True, related_name="availability")
+    item_ref = models.PositiveBigIntegerField()
+    item_title = models.CharField(max_length=200)
+    enrollment = models.ForeignKey(Enrollment, on_delete=models.CASCADE, related_name="video_availability")
+    available_from = models.DateTimeField()
+    available_until = models.DateTimeField(null=True, blank=True)  # empty = still available
+    estimated = models.BooleanField(default=False)  # reconstructed by the backfill
+
+    class Meta:
+        ordering = ["-available_from", "-id"]
+        constraints = [models.UniqueConstraint(
+            fields=["item", "enrollment"], condition=models.Q(available_until__isnull=True),
+            name="one_open_window_per_item_enrollment")]
 
 
 class UploadSession(TenantOwnedModel):

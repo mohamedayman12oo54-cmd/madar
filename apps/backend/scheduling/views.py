@@ -9,6 +9,7 @@ from academics.models import Enrollment, Grade, Group
 from accounts.permissions import IsTeacher
 from environments.tenancy import IsEnvironmentMember, TenantScopedQuerySetMixin
 
+from .meeting import effective_meeting_url
 from .models import AttendanceRecord, GuestVisit, RecitationRecord, Schedule, SessionInstance
 from .serializers import (
     BulkSessionSerializer,
@@ -21,7 +22,8 @@ from .serializers import (
     SessionInstanceSerializer,
 )
 from .services import (
-    add_guest, close_due_sessions, generate_planned_sessions, mark_attendance, mark_guest, mark_recitation, remove_guest, set_home_session,
+    add_guest, close_due_sessions, drop_untouched_sessions_of_slot, generate_planned_sessions, mark_attendance, mark_guest,
+    mark_recitation, remember_cancelled, remove_guest, set_home_session,
 )
 
 IS_ENV_OWNER = [IsTeacher, IsEnvironmentMember.for_role("owner")]
@@ -52,6 +54,18 @@ class ScheduleDetailView(TenantScopedQuerySetMixin, generics.RetrieveUpdateDestr
 
     def get_serializer_class(self):
         return ScheduleWriteSerializer if self.request.method in ("PUT", "PATCH") else ScheduleSerializer
+
+    def perform_destroy(self, instance):
+        with transaction.atomic():
+            drop_untouched_sessions_of_slot(instance)
+            instance.delete()
+
+    def perform_update(self, serializer):
+        with transaction.atomic():
+            before = Schedule.objects.select_related("group").get(pk=serializer.instance.pk)
+            after = serializer.save()
+            if (before.weekday, before.start_time) != (after.weekday, after.start_time):
+                drop_untouched_sessions_of_slot(before)
 
 
 class SessionInstanceListCreateView(TenantScopedQuerySetMixin, generics.ListCreateAPIView):
@@ -110,7 +124,8 @@ class SessionBulkCreateView(APIView):
                     skipped.append(g.name)
                     continue
                 created.append(SessionInstance.objects.create(
-                    environment=env, group=g, scheduled_at=v["scheduled_at"], ends_at=v.get("ends_at")))
+                    environment=env, group=g, scheduled_at=v["scheduled_at"], ends_at=v.get("ends_at"),
+                    meeting_url=v["meeting_url"]))
         return Response(
             {"created": len(created), "skipped": skipped, "results": SessionInstanceSerializer(created, many=True).data},
             status=status.HTTP_201_CREATED if created else status.HTTP_200_OK)
@@ -147,9 +162,17 @@ class SessionInstanceDetailView(TenantScopedQuerySetMixin, generics.RetrieveUpda
         return SessionInstanceRescheduleSerializer if self.request.method in ("PUT", "PATCH") else SessionInstanceSerializer
 
     def perform_update(self, serializer):
-        if serializer.instance.status != SessionInstance.Status.PLANNED:
+        state = serializer.instance.status
+        # The link (only) may also be added or fixed while the lesson is running.
+        link_only = set(serializer.validated_data) == {"meeting_url"}
+        if state != SessionInstance.Status.PLANNED and not (state == SessionInstance.Status.OPEN and link_only):
             raise serializers.ValidationError({"detail": "لا يمكن تعديل موعد جلسة إلا وهي في حالة (مخطط لها)."})
-        serializer.save()
+        before = serializer.instance.scheduled_at
+        online = bool(effective_meeting_url(serializer.instance))
+        with transaction.atomic():
+            session = serializer.save()
+            if online and session.scheduled_at != before:
+                remember_cancelled(session, before)
 
     def perform_destroy(self, instance):
         has_marks = (
@@ -160,7 +183,10 @@ class SessionInstanceDetailView(TenantScopedQuerySetMixin, generics.RetrieveUpda
         if has_marks:
             raise serializers.ValidationError({
                 "detail": "في هذه الجلسة تسجيلات حضور أو تسميع؛ لا يمكن حذفها حتى لا تضيع البيانات."})
-        instance.delete()
+        with transaction.atomic():
+            if effective_meeting_url(instance):
+                remember_cancelled(instance)
+            instance.delete()
 
 
 class _SessionActionView(APIView):
@@ -211,6 +237,7 @@ class SessionRosterView(APIView):
         att = {e: st for e, st, _ in att_rows}
         auto = {e for e, _, a in att_rows if a}
         rec = dict(RecitationRecord.objects.filter(session=session).values_list("enrollment_id", "status"))
+        joined = dict(session.joins.values_list("enrollment_id", "first_joined_at"))
         carried = {}
         for v in GuestVisit.objects.filter(home_session=session, applied_at__isnull=False).select_related("session__group"):
             carried[v.enrollment_id] = {"session_id": v.session_id, "scheduled_at": v.session.scheduled_at,
@@ -221,7 +248,7 @@ class SessionRosterView(APIView):
             "session": SessionInstanceSerializer(session).data,
             "students": [
                 {"enrollment_id": e.id, "name": e.display_name, "attendance": att.get(e.id), "auto_absent": e.id in auto, "recitation": rec.get(e.id),
-                 "carried_from": carried.get(e.id)}
+                 "carried_from": carried.get(e.id), "joined_at": joined.get(e.id)}
                 for e in enrollments
             ],
             "guests": [guest_row(v) for v in guests],
@@ -264,6 +291,29 @@ class MarkAttendanceView(_MarkView):
 
 class MarkRecitationView(_MarkView):
     mark_fn = staticmethod(mark_recitation)
+
+
+class AttendanceFromJoinsView(APIView):
+    """The teacher's one-tap confirmation: mark PRESENT every member who pressed join and has no mark yet."""
+
+    permission_classes = IS_ENV_OWNER
+
+    def post(self, request, pk):
+        session = _host_session(request, pk)
+        if session.is_overdue():
+            session.close(auto=True)
+        if session.status != SessionInstance.Status.OPEN:
+            raise serializers.ValidationError({"detail": "لا يمكن التسجيل إلا والجلسة مفتوحة."})
+        marked = set(AttendanceRecord.objects.filter(session=session).values_list("enrollment_id", flat=True))
+        members = Enrollment.objects.filter(
+            environment=request.environment, is_active=True, groups=session.group_id,
+            session_joins__session=session).exclude(pk__in=marked)
+        count = 0
+        with transaction.atomic():
+            for enrollment in members:
+                mark_attendance(session, enrollment, AttendanceRecord.Status.PRESENT)
+                count += 1
+        return Response({"marked": count})
 
 
 # ------------------------------------------------------------ guest visits ----

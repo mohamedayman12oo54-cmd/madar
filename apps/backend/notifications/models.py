@@ -1,6 +1,6 @@
 """
 Notifications — the documented event catalog (functional.md / PD-4):
-absent (auto), not_studied (auto), new_video, rating_published, broadcast, plus the two content
+absent (auto), not_studied (auto), new_video, rating_published, broadcast, class_reminder (an online lesson starts in an hour), plus the two content
 events that used to be mislabelled as "new video": new_exam (an exam was published or re-opened for a
 student) and new_material (a PDF or a written summary was published).
 There is no "session opened" or "new quiz" notification.
@@ -19,6 +19,7 @@ Fired notifications are never retracted by later corrections.
 """
 from django.conf import settings
 from django.db import models
+from django.utils import timezone
 
 from environments.tenancy import TenantOwnedModel
 
@@ -32,6 +33,7 @@ class Notification(TenantOwnedModel):
         NEW_MATERIAL = "new_material", "ملف أو ملخص جديد"
         RATING_PUBLISHED = "rating_published", "نشر التقييم الشهري"
         BROADCAST = "broadcast", "رسالة من المعلّم"
+        CLASS_REMINDER = "class_reminder", "تذكير بحصة أونلاين"
         # Legacy values kept readable for rows created before the catalog was
         # aligned to the documentation; nothing creates them any more.
         SESSION_OPENED = "session_opened", "تم فتح جلسة (قديم)"
@@ -84,6 +86,8 @@ class Notification(TenantOwnedModel):
     def target(self):
         """Where this notification points inside the student app: {"kind", "id"} or None. Used by the
         in-app "open" button and as the tap target of the push notification."""
+        if self.type == self.Type.CLASS_REMINDER and self.session_id:
+            return {"kind": "class", "id": self.session_id}
         if self.exam_id:
             return {"kind": "exam", "id": self.exam_id}
         if self.content_item_id:
@@ -93,6 +97,8 @@ class Notification(TenantOwnedModel):
 
     def student_path(self):
         t = self.target()
+        if self.type == self.Type.CLASS_REMINDER:
+            return "/learn/online"
         if not t:
             return "/learn/notifications"
         return {"exam": "/learn/exams/", "video": "/learn/videos/", "material": "/learn/materials/"}[t["kind"]] + str(t["id"])
@@ -139,3 +145,24 @@ class PushSubscription(models.Model):
 
     def info(self):
         return {"endpoint": self.endpoint, "keys": {"p256dh": self.p256dh, "auth": self.auth}}
+
+
+class PendingPush(models.Model):
+    """A phone notification still to be sent for something that is not a student's Notification row
+    (see notifications/outbox.py). It only points at the record: the text and the permission to receive it are
+    worked out when it is sent. Rows are deleted once dealt with."""
+
+    class Source(models.TextChoices):
+        GUARDIAN_NOTIFICATION = "g_notification", "إشعار لولي الأمر"
+        GUARDIAN_MESSAGE = "g_message", "رسالة المعلّم لولي الأمر"
+        GUARDIAN_REPLY = "g_reply", "رد ولي الأمر للمعلّم"
+        SUPPORT_REPLY = "support_reply", "رد فريق الدعم"
+
+    source = models.CharField(max_length=20, choices=Source.choices)
+    object_id = models.PositiveBigIntegerField()
+    attempts = models.PositiveSmallIntegerField(default=0)
+    created_at = models.DateTimeField(default=timezone.now, db_index=True)
+    next_attempt_at = models.DateTimeField(default=timezone.now, db_index=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["source", "object_id"], name="uq_pending_push_source_object")]

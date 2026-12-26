@@ -11,6 +11,7 @@ import TimePicker from "../components/TimePicker.jsx";
 import { groupByDay, timeLabel } from "../lib/dates.js";
 import { Confirm, Empty, PageHeader, fmtDateTime } from "./common.jsx";
 
+const LINK_HINT = "Zoom أو Google Meet أو Teams. اتركه فارغًا للحصة الحضورية.";
 const STATUS = { planned: "مخططة", open: "مفتوحة", closed: "مغلقة" };
 const TONE = { planned: "", open: "good", closed: "warn" };
 const listOf = (d) => (Array.isArray(d) ? d : d?.results || []);
@@ -39,6 +40,7 @@ function AddSessionModal({ grades, groups, onClose, onCreated }) {
   const [picked, setPicked] = useState([]);
   const [when, setWhen] = useState(toLocalInput(new Date().toISOString()));
   const [until, setUntil] = useState(hourLater(toLocalInput(new Date().toISOString())));
+  const [link, setLink] = useState("");
   const [err, setErr] = useState(null);
   const [saving, setSaving] = useState(false);
 
@@ -71,6 +73,7 @@ function AddSessionModal({ grades, groups, onClose, onCreated }) {
           group_ids: picked,
           scheduled_at: toIso(when),
           ends_at: endIso(when, until),
+          meeting_url: link.trim(),
         })
       );
     } catch (e2) {
@@ -112,6 +115,9 @@ function AddSessionModal({ grades, groups, onClose, onCreated }) {
           hint="تُغلق الجلسة تلقائيًا عند هذا الوقت، ويُسجَّل غائبًا كل من لم يُسجَّل حضوره."
         >
           <TimePicker value={until} onChange={setUntil} required />
+        </Field>
+        <Field className="form-wide" label="رابط الحصة الأونلاين" hint={LINK_HINT}>
+          <input className="inp" type="url" dir="ltr" value={link} onChange={(e) => setLink(e.target.value)} />
         </Field>
         <Field className="form-wide" label="المجموعات" required>
           {ofGrade.length === 0 ? (
@@ -243,6 +249,38 @@ function RescheduleModal({ session, onClose, onDone }) {
         </Field>
         <Field label="وقت الانتهاء" required>
           <TimePicker value={until} onChange={setUntil} required />
+        </Field>
+        <Btn type="submit">حفظ</Btn>
+      </form>
+    </Modal>
+  );
+}
+
+function LinkModal({ session, onClose, onDone }) {
+  const [link, setLink] = useState(session.meeting_url || "");
+  const [err, setErr] = useState(null);
+  const submit = async (e) => {
+    e.preventDefault();
+    setErr(null);
+    try {
+      await schedulingApi.sessions.setMeetingUrl(session.id, link.trim());
+      onDone();
+    } catch (e2) {
+      setErr(
+        e2 instanceof ApiError
+          ? e2.fields
+            ? Object.values(e2.fields).flat().join(" ")
+            : e2.message
+          : "تعذّر حفظ الرابط."
+      );
+    }
+  };
+  return (
+    <Modal title="رابط الحصة الأونلاين" onClose={onClose}>
+      <form onSubmit={submit} className="dash-form" noValidate>
+        {err && <Banner tone="err">{err}</Banner>}
+        <Field label="الرابط" hint={LINK_HINT}>
+          <input className="inp" type="url" dir="ltr" value={link} onChange={(e) => setLink(e.target.value)} />
         </Field>
         <Btn type="submit">حفظ</Btn>
       </form>
@@ -394,6 +432,7 @@ export default function SessionsPage() {
                       <span className="stat-sub">{gradeName(s.group.grade_id)}</span>
                     )}
                     <span className={"chip-s " + TONE[s.status]}>{STATUS[s.status]}</span>
+                    {s.meeting_url ? <span className="chip-s">أونلاين</span> : null}
                     {s.reopened_count ? (
                       <span className="stat-sub">أُعيد فتحها {s.reopened_count} مرة</span>
                     ) : null}
@@ -439,6 +478,11 @@ export default function SessionsPage() {
                         onClick={() => setModal({ reopen: s })}
                       >
                         إعادة فتح للتصحيح
+                      </button>
+                    )}
+                    {s.status !== "closed" && (
+                      <button className="mini-btn" onClick={() => setModal({ link: s })}>
+                        رابط الأونلاين
                       </button>
                     )}
                     <button
@@ -500,6 +544,16 @@ export default function SessionsPage() {
       {modal?.reschedule && (
         <RescheduleModal
           session={modal.reschedule}
+          onClose={() => setModal(null)}
+          onDone={() => {
+            setModal(null);
+            reload();
+          }}
+        />
+      )}
+      {modal?.link && (
+        <LinkModal
+          session={modal.link}
           onClose={() => setModal(null)}
           onDone={() => {
             setModal(null);

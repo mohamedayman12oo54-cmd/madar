@@ -16,6 +16,8 @@ import logo from "../assets/madar-logo.png";
 import { useSession } from "../state/session.jsx";
 import { useEnvironment } from "../state/environment.jsx";
 import { studentApi } from "../lib/studentApi.js";
+import { enablePush, isPushOn, serverPushEnabled, testPush } from "../lib/push.js";
+import EnableNotifications from "../online/EnableNotifications.jsx";
 import "../dashboard/dashboard.css";
 import "./student.css";
 
@@ -29,7 +31,7 @@ export const studentNav = [
 ];
 
 export default function StudentLayout() {
-  const { logout } = useSession();
+  const { user, logout } = useSession();
   const env = useEnvironment();
   const nav = useNavigate();
   const [unread, setUnread] = useState(0);
@@ -89,6 +91,15 @@ export default function StudentLayout() {
         </div>
       </header>
       <main className="stu-body">
+        <EnableNotifications
+          reason="ليصلك تذكير الحصة قبلها بساعة، وكل جديد من معلمك، حتى والتطبيق مغلق."
+          api={{
+            serverEnabled: serverPushEnabled,
+            isOn: () => isPushOn(user.id),
+            enable: () => enablePush(user.id),
+            test: testPush,
+          }}
+        />
         <Outlet context={{ refreshUnread }} />
       </main>
       <nav className="stu-tabs" aria-label="أقسام مدار للطالب">

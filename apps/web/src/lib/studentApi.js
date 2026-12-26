@@ -8,6 +8,8 @@ const T = { tenant: true };
 
 export const studentApi = {
   overview: () => api.get("/student/overview/", T),
+  onlineSessions: () => api.get("/student/sessions/", T),
+  joinSession: (id) => api.post(`/student/sessions/${id}/join/`, {}, T),
   attendance: () => api.get("/student/attendance/", T),
   recitation: () => api.get("/student/recitation/", T),
   payments: () => api.get("/student/payments/", T),

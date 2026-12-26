@@ -14,8 +14,10 @@ const TARGET = {
 };
 const TONE = { new_exam: "is-exam", new_material: "is-material", new_video: "is-video" };
 const targetOf = (n) => {
+  // A lesson reminder opens the lessons page: the link itself is only handed out there, to a signed-in member.
+  if (n?.target?.kind === "class") return { path: "online", label: "دخول الحصة" };
   const t = n?.target && TARGET[n.target.kind];
-  return t && Number.isInteger(n.target.id) ? { dir: t.dir, id: n.target.id, label: t.label } : null;
+  return t && Number.isInteger(n.target.id) ? { path: `${t.dir}/${n.target.id}`, label: t.label } : null;
 };
 
 export default function NotificationsPage() {
@@ -78,7 +80,7 @@ export default function NotificationsPage() {
             <span className="row-actions">
               <span className={"chip-s " + (TONE[n.type] || "")}>{n.type_label}</span>
               {targetOf(n) && (
-                <Link className="mini-btn is-primary" to={`/learn/${targetOf(n).dir}/${targetOf(n).id}`} onClick={() => read(n)}>
+                <Link className="mini-btn is-primary" to={`/learn/${targetOf(n).path}`} onClick={() => read(n)}>
                   {targetOf(n).label}
                 </Link>
               )}
@@ -109,7 +111,7 @@ export default function NotificationsPage() {
           footer={
             <>
               {targetOf(open) && (
-                <Link className="abtn abtn-primary" to={`/learn/${targetOf(open).dir}/${targetOf(open).id}`} onClick={() => setOpen(null)}>
+                <Link className="abtn abtn-primary" to={`/learn/${targetOf(open).path}`} onClick={() => setOpen(null)}>
                   {targetOf(open).label}
                 </Link>
               )}

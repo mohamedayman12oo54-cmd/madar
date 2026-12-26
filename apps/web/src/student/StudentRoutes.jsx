@@ -13,6 +13,8 @@ import AssistantPage from "./AssistantPage.jsx";
 import { ExamsPage, ExamRunPage } from "./ExamPages.jsx";
 import SupportPage from "../support/SupportPage.jsx";
 import StudentAgentView from "../agent/StudentAgent.jsx";
+import AgentComingSoon from "../agent/AgentComingSoon.jsx";
+import StudentOnlinePage from "../online/StudentOnlinePage.jsx";
 
 export default function StudentRoutes() {
   return (
@@ -30,7 +32,9 @@ export default function StudentRoutes() {
           <Route path="quizzes/:id" element={<QuizPage />} />
           <Route path="exams" element={<ExamsPage />} />
           <Route path="assistant" element={<AssistantPage />} />
-          <Route path="agent" element={<StudentAgentView />} />
+          <Route path="agent" element={<AgentComingSoon audience="student" />} />
+          <Route path="agent/preview" element={<StudentAgentView />} />
+          <Route path="online" element={<StudentOnlinePage />} />
           <Route path="notifications" element={<NotificationsPage />} />
           <Route path="support" element={<SupportPage />} />
           <Route path="settings" element={<SettingsPage />} />

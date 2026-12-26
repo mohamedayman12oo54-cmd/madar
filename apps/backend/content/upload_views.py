@@ -32,6 +32,7 @@ from rest_framework.views import APIView
 from accounts.permissions import IsTeacher
 from environments.tenancy import IsEnvironmentMember
 
+from . import availability
 from .models import ContentItem, UploadSession
 from .providers import get_provider
 from .transcode import delete_renditions, schedule_renditions
@@ -268,6 +269,7 @@ class UploadSessionView(APIView):
             processed_at=timezone.now(),
         )
         UploadSession.objects.filter(pk=session.pk).update(status=UploadSession.Status.COMPLETED)
+        availability.schedule_item(item.pk)   # .update() above sends no signal
         if old and old != session.storage_path:
             item.video_file.storage.delete(old)
         delete_renditions(item)               # copies of the OLD video must not outlive it

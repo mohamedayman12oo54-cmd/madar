@@ -26,6 +26,7 @@ import {
   Check,
 } from "lucide-react";
 import { BASE_URL } from "../lib/api.js";
+import { createWatchRanges } from "../lib/watchRanges.js";
 
 const SAVE_EVERY_MS = 5000;
 const SKIP_SECONDS = 5;
@@ -60,6 +61,8 @@ export default function VideoPlayer({ itemId, ticketFor, onProgress, startAt = 0
   const videoRef = useRef(null);
   const lastSaved = useRef(0);
   const resumed = useRef(false);
+  const watched = useRef(createWatchRanges());
+  const last = useRef({ position: 0, duration: 0 }); // readable after the <video> is gone
   const hideTimer = useRef(null);
   const overBar = useRef(false); // pointer is on the controls
   const menuOpen = useRef(false);
@@ -189,24 +192,60 @@ export default function VideoPlayer({ itemId, ticketFor, onProgress, startAt = 0
     wake();
   }, [toggle, wake]);
 
+  const send = useCallback((report, position, duration) => {
+    const buffer = watched.current;
+    const ranges = buffer.take();
+    report?.(position, duration, ranges)?.catch?.(() => buffer.putBack(ranges));
+  }, []);
+
+  // Send what is still unsent when the student pauses, hides the tab, closes it or navigates away.
+  const flushPending = useCallback(
+    (report) => {
+      const buffer = watched.current;
+      const ranges = buffer.take();
+      if (!ranges.length) return;
+      const { position, duration } = last.current;
+      report?.(position, duration, ranges)?.catch?.(() => buffer.putBack(ranges));
+    },
+    []
+  );
+
+  useEffect(() => {
+    watched.current = createWatchRanges();
+  }, [itemId]);
+
+  useEffect(() => {
+    const leave = () => flushPending(onProgress);
+    const hidden = () => document.visibilityState === "hidden" && leave();
+    window.addEventListener("pagehide", leave);
+    document.addEventListener("visibilitychange", hidden);
+    return () => {
+      window.removeEventListener("pagehide", leave);
+      document.removeEventListener("visibilitychange", hidden);
+      leave();
+    };
+  }, [onProgress, flushPending]);
+
   const handleTime = useCallback(
     (e) => {
       const el = e.currentTarget;
       setTime(el.currentTime);
+      last.current = { position: Math.floor(el.currentTime), duration: Math.floor(el.duration || 0) };
+      if (!el.paused && !el.seeking) watched.current.tick(el.currentTime, el.playbackRate);
       const now = Date.now();
       if (now - lastSaved.current < SAVE_EVERY_MS) return;
       lastSaved.current = now;
-      onProgress?.(Math.floor(el.currentTime), Math.floor(el.duration || 0));
+      send(onProgress, last.current.position, last.current.duration);
     },
-    [onProgress]
+    [onProgress, send]
   );
 
   const handleEnded = useCallback(
     (e) => {
       const d = Math.floor(e.currentTarget.duration || 0);
-      onProgress?.(d, d);
+      send(onProgress, d, d);
     },
-    [onProgress]
+    [onProgress, send]
   );
 
   const onLoaded = useCallback(
@@ -295,7 +334,11 @@ export default function VideoPlayer({ itemId, ticketFor, onProgress, startAt = 0
         onTimeUpdate={handleTime}
         onDurationChange={(e) => setDuration(e.currentTarget.duration || 0)}
         onPlay={() => setPlaying(true)}
-        onPause={() => setPlaying(false)}
+        onPause={() => {
+          setPlaying(false);
+          flushPending(onProgress);
+        }}
+        onSeeking={() => watched.current.close()}
         onEnded={(e) => {
           setPlaying(false);
           handleEnded(e);

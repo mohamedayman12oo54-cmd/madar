@@ -14,3 +14,8 @@ from django.core.wsgi import get_wsgi_application
 os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'config.settings')
 
 application = get_wsgi_application()
+
+# Online lesson reminders run inside the web process (scheduling/scheduler.py).
+from scheduling.scheduler import ensure_started  # noqa: E402
+
+ensure_started()

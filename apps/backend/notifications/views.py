@@ -31,7 +31,8 @@ class NotificationListView(TenantScopedQuerySetMixin, generics.ListAPIView):
 
     permission_classes = IS_ENV_OWNER
     serializer_class = NotificationSerializer
-    queryset = Notification.objects.select_related("enrollment", "broadcast", "content_item", "exam").prefetch_related(
+    queryset = Notification.objects.select_related(
+        "enrollment", "broadcast", "content_item", "exam", "session__group").prefetch_related(
         "broadcast__grades", "broadcast__groups", "content_item__target_grades", "content_item__target_groups",
         "exam__target_grades", "exam__target_groups")
 
@@ -63,9 +64,11 @@ class NotificationListView(TenantScopedQuerySetMixin, generics.ListAPIView):
         # broadcast; the full audience lives behind its details view.
         if p.get("collapse", "1") not in ("0", "false"):
             # One representative row per broadcast AND per published video / file / summary / exam.
-            keep_q = Q(broadcast__isnull=True, content_item__isnull=True, exam__isnull=True)
+            reminder = Notification.Type.CLASS_REMINDER
+            keep_q = Q(broadcast__isnull=True, content_item__isnull=True, exam__isnull=True) & ~Q(type=reminder)
             for field in ("broadcast", "content_item", "exam"):
                 keep_q |= Q(id__in=self._first_ids(qs, field))
+            keep_q |= Q(id__in=self._first_ids(qs.filter(type=reminder), "session"))
             qs = qs.filter(keep_q)
         return qs
 

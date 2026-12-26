@@ -11,6 +11,9 @@ from django.db import transaction
 from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied, ValidationError
 
+from notifications import outbox
+from notifications.models import PendingPush
+
 from . import audit
 from .models import Ticket, TicketAttachment, TicketCategory, TicketEvent, TicketMessage
 from .settings_registry import get_setting
@@ -163,6 +166,8 @@ def staff_reply(ticket, actor, body, *, request_info=False, files=()):
             fields["assignee"] = actor
             event(ticket, TicketEvent.Kind.ASSIGNED, actor, "", actor.name)
         touch(ticket, **fields)
+        if ticket.requester_id:  # tell the teacher / student on their phone
+            outbox.enqueue(PendingPush.Source.SUPPORT_REPLY, [m.pk])
     return m
 
 

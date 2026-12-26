@@ -164,7 +164,7 @@ export function refreshAccessToken() {
  */
 export async function apiFetch(
   path,
-  { method = "GET", body, auth = false, tenant = false, raw = false, authorization = null } = {}
+  { method = "GET", body, auth = false, tenant = false, raw = false, authorization = null, keepalive = false } = {}
 ) {
   const doFetch = async () => {
     // `raw` sends a FormData body (file upload): the browser must set its own
@@ -185,6 +185,7 @@ export async function apiFetch(
       ...FETCH_HARDENING,
       method,
       headers,
+      keepalive,
       body: body === undefined ? undefined : raw ? body : JSON.stringify(body),
     });
   };

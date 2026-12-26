@@ -38,9 +38,14 @@ const keyToBytes = (b64) => {
 
 // `serviceWorker.ready` never settles when no service worker is registered (dev server, a blocked or failed
 // registration, some private modes). Waiting on it forever froze everything that touched push — sign-out included.
-async function registration() {
+async function registration({ register = false } = {}) {
   // No registration at all (dev server, blocked): answer at once. Registered but still installing: wait, bounded.
-  if (!(await withTimeout(navigator.serviceWorker.getRegistration?.(), 1500, null))) throw new Error("service worker not ready");
+  if (!(await withTimeout(navigator.serviceWorker.getRegistration?.(), 1500, null))) {
+    // Turning notifications ON is the one moment worth registering here: it also covers a load-time registration
+    // that failed, and lets notifications be tried on localhost.
+    if (!register) throw new Error("service worker not ready");
+    await navigator.serviceWorker.register("/sw.js").catch(() => {});
+  }
   const reg = await withTimeout(navigator.serviceWorker.ready, 4000, null);
   if (!reg) throw new Error("service worker not ready");
   return reg;
@@ -50,24 +55,63 @@ export async function currentSubscription() {
   return (await registration()).pushManager.getSubscription();
 }
 
-async function sendToServer(sub) {
+const sameKey = (sub, bytes) => {
+  const current = sub.options?.applicationServerKey;
+  if (!current) return true; // the browser does not say: keep the subscription
+  const have = new Uint8Array(current);
+  return have.length === bytes.length && have.every((b, i) => b === bytes[i]);
+};
+
+const fail = (code) => Object.assign(new Error(code), { code });
+
+/** Ask permission (must run from a tap) and return this device's subscription for the server's CURRENT key. */
+async function subscribeDevice(publicKey) {
+  const perm = await Notification.requestPermission();
+  if (perm !== "granted") throw fail("denied");
+  const reg = await registration({ register: true });
+  const key = keyToBytes(publicKey);
+  let sub = await reg.pushManager.getSubscription();
+  // A subscription made for an old server key is silently refused by the push service: replace it.
+  if (sub && !sameKey(sub, key)) {
+    await sub.unsubscribe().catch(() => {});
+    sub = null;
+  }
+  return sub || reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
+}
+
+const deviceBody = (sub) => {
   const j = sub.toJSON();
-  await api.post("/notifications/push/subscribe/", { endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth }, { auth: true });
+  return { endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth };
+};
+
+async function sendToServer(sub) {
+  await api.post("/notifications/push/subscribe/", deviceBody(sub), { auth: true });
 }
 
 /** Ask permission, subscribe, register with the server. Throws an Error with .code on a known failure. */
 export async function enablePush(userId) {
-  const fail = (code) => Object.assign(new Error(code), { code });
   if (!pushSupported()) throw fail("unsupported");
   const { enabled, public_key } = await api.get("/notifications/push/public-key/", { auth: true });
   if (!enabled) throw fail("server_off");
-  const perm = await Notification.requestPermission();
-  if (perm !== "granted") throw fail("denied");
-  const reg = await registration();
-  const sub = (await reg.pushManager.getSubscription()) ||
-    (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyToBytes(public_key) }));
-  await sendToServer(sub);
+  await sendToServer(await subscribeDevice(public_key));
   setOptIn(userId, true);
+}
+
+/** Is this device receiving THIS user's notifications? */
+export async function isPushOn(userId) {
+  if (!pushSupported() || Notification.permission !== "granted" || !getOptIn(userId)) return false;
+  return Boolean(await currentSubscription());
+}
+
+export async function serverPushEnabled() {
+  return Boolean((await api.get("/notifications/push/public-key/", { auth: true })).enabled);
+}
+
+/** Ask the server to push a test message to this device. -> {sent, reason} */
+export async function testPush() {
+  const sub = await currentSubscription();
+  if (!sub) return { sent: false, reason: "not_subscribed" };
+  return api.post("/notifications/push/test/", { endpoint: sub.endpoint }, { auth: true });
 }
 
 export async function disablePush(userId) {
@@ -75,15 +119,16 @@ export async function disablePush(userId) {
   const sub = await currentSubscription();
   if (!sub) return;
   await api.post("/notifications/push/unsubscribe/", { endpoint: sub.endpoint }, { auth: true }).catch(() => {});
-  await sub.unsubscribe().catch(() => {});
+  if (!getOptIn(GUARDIAN)) await sub.unsubscribe().catch(() => {});
 }
 
-/** After sign-in: if THIS user already opted in on this device, attach the device to the account again. */
+/** After sign-in: if THIS user already opted in on this device, attach the device to the account again - making a
+ *  new subscription if the browser dropped the old one. */
 export async function syncPush(userId) {
   try {
     if (!pushSupported() || !getOptIn(userId) || Notification.permission !== "granted") return;
-    const sub = await currentSubscription();
-    if (sub) await sendToServer(sub);
+    const { enabled, public_key } = await api.get("/notifications/push/public-key/", { auth: true });
+    if (enabled) await sendToServer(await subscribeDevice(public_key));
   } catch {
     /* best effort */
   }
@@ -98,3 +143,50 @@ export async function detachDevice() {
     /* best effort */
   }
 }
+
+// ---- guardian (ولي الأمر): no account, so the device is attached to each child of the portal session ----
+const GUARDIAN = "guardian";
+const asParent = (token) => ({ authorization: `Parent ${token}` });
+
+export const guardianPush = {
+  async serverEnabled(token) {
+    return Boolean((await api.get("/parent/push/public-key/", asParent(token))).enabled);
+  },
+  async isOn() {
+    if (!pushSupported() || Notification.permission !== "granted" || !getOptIn(GUARDIAN)) return false;
+    return Boolean(await currentSubscription());
+  },
+  async enable(tokens) {
+    if (!pushSupported()) throw fail("unsupported");
+    const { enabled, public_key } = await api.get("/parent/push/public-key/", asParent(tokens[0]));
+    if (!enabled) throw fail("server_off");
+    const sub = await subscribeDevice(public_key);
+    for (const t of tokens) await api.post("/parent/push/subscribe/", deviceBody(sub), asParent(t));
+    setOptIn(GUARDIAN, true);
+  },
+  /** On every portal visit: keep the server's copy fresh (and add a child that appeared since). */
+  async sync(tokens) {
+    try {
+      if (tokens.length && (await this.isOn())) await this.enable(tokens);
+    } catch {
+      /* best effort */
+    }
+  },
+  async disable(tokens) {
+    setOptIn(GUARDIAN, false);
+    try {
+      const sub = await currentSubscription();
+      if (!sub) return;
+      for (const t of tokens) {
+        await withTimeout(api.post("/parent/push/unsubscribe/", { endpoint: sub.endpoint }, asParent(t)), 4000);
+      }
+    } catch {
+      /* best effort */
+    }
+  },
+  async test(token) {
+    const sub = await currentSubscription();
+    if (!sub) return { sent: false, reason: "not_subscribed" };
+    return api.post("/parent/push/test/", { endpoint: sub.endpoint }, asParent(token));
+  },
+};

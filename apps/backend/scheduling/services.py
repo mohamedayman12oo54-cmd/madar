@@ -10,8 +10,10 @@ from django.utils import timezone
 
 from notifications.services import notify_absent, notify_not_studied
 
-from academics.models import Enrollment
-from .models import AttendanceRecord, CheckinLink, GuestVisit, RecitationRecord, Schedule, SessionInstance
+from academics.models import Enrollment, Group
+from .models import (
+    AttendanceRecord, CancelledSlot, CheckinLink, GuestVisit, RecitationRecord, Schedule, SessionInstance, SessionJoin,
+)
 
 MAX_GENERATE_WEEKS = 8
 
@@ -87,11 +89,14 @@ def mark_unmarked_absent(session):
     """Closing rule: every ACTIVE member of the session's group with no
     attendance record becomes Absent (auto_marked), and the normal absence
     notification fires for each. Students already marked — present or absent —
-    are never touched. Returns the enrollments that were auto-marked."""
+    are never touched. Returns the enrollments that were auto-marked.
+
+    Online lessons: whoever pressed join but was not confirmed stays UNMARKED,
+    so a parent is never told a child who tried to attend was absent."""
     marked = set(AttendanceRecord.objects.filter(session=session).values_list("enrollment_id", flat=True))
     missing = list(
         Enrollment.objects.filter(environment_id=session.environment_id, is_active=True, groups=session.group_id)
-        .exclude(pk__in=marked).select_related("student").distinct()
+        .exclude(pk__in=marked).exclude(session_joins__session=session).select_related("student").distinct()
     )
     with transaction.atomic():
         for enrollment in missing:
@@ -130,10 +135,14 @@ def generate_planned_sessions(env, weeks, group=None, today=None):
         schedules = schedules.filter(group=group)
     created = []
     with transaction.atomic():
+        # Same lock the reminder worker takes, so the two never create the same lesson twice.
+        list(Group.objects.select_for_update().filter(pk__in=[s.group_id for s in schedules]).order_by("pk"))
         for schedule in schedules:
             existing = set(
                 SessionInstance.objects.filter(environment=env, group=schedule.group).values_list("scheduled_at", flat=True)
             )
+            existing |= set(
+                CancelledSlot.objects.filter(group=schedule.group).values_list("scheduled_at", flat=True))
             for offset in range(weeks * 7):
                 day = today + dt.timedelta(days=offset)
                 if day.weekday() != schedule.weekday:
@@ -144,7 +153,8 @@ def generate_planned_sessions(env, weeks, group=None, today=None):
                 ends = (timezone.make_aware(dt.datetime.combine(day, schedule.end_time), tz)
                         if schedule.end_time else None)
                 created.append(SessionInstance.objects.create(
-                    environment=env, group=schedule.group, scheduled_at=moment, ends_at=ends))
+                    environment=env, group=schedule.group, scheduled_at=moment, ends_at=ends,
+                    meeting_url=schedule.meeting_url))
     return created
 
 
@@ -330,3 +340,35 @@ def self_check_in(link, phone):
 
 
 GENERIC_CHECKIN_FAILURE = "تعذّر تسجيل الحضور. تأكد من رقم هاتفك المسجّل في المنصة ومن الكود الذي أعطاك إياه المعلّم."
+
+
+# -------------------------------------------------------- online lessons ----
+def _on_timetable(group_id, moment) -> bool:
+    local = timezone.localtime(moment)
+    return Schedule.objects.filter(group_id=group_id, weekday=local.weekday(),
+                                   start_time=local.time().replace(microsecond=0)).exists()
+
+
+def remember_cancelled(session, moment=None):
+    """Call when an upcoming lesson is deleted or moved away from `moment`."""
+    moment = moment or session.scheduled_at
+    if moment > timezone.now() - dt.timedelta(hours=1) and _on_timetable(session.group_id, moment):
+        CancelledSlot.objects.get_or_create(
+            group_id=session.group_id, scheduled_at=moment, defaults={"environment_id": session.environment_id})
+
+
+def drop_untouched_sessions_of_slot(schedule):
+    """A weekly slot of an ONLINE group was removed: remove the future lessons it produced that nobody has touched,
+    so the class is not reminded about a day it no longer meets. Anything opened or marked stays."""
+    if not (schedule.group.meeting_url or schedule.meeting_url):
+        return 0
+    doomed = [
+        s.pk for s in SessionInstance.objects.filter(
+            group_id=schedule.group_id, status=SessionInstance.Status.PLANNED, scheduled_at__gt=timezone.now())
+        if timezone.localtime(s.scheduled_at).weekday() == schedule.weekday
+        and timezone.localtime(s.scheduled_at).time() == schedule.start_time
+    ]
+    used = set()
+    for model in (AttendanceRecord, RecitationRecord, GuestVisit, SessionJoin):
+        used |= set(model.objects.filter(session_id__in=doomed).values_list("session_id", flat=True))
+    return SessionInstance.objects.filter(pk__in=[pk for pk in doomed if pk not in used]).delete()[0]

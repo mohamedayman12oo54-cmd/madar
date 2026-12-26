@@ -2,13 +2,8 @@ import { useEffect, useState } from "react";
 import { BellRing } from "lucide-react";
 import { Btn, Banner } from "../auth/ui.jsx";
 import { useSession } from "../state/session.jsx";
-import { currentSubscription, disablePush, enablePush, needsInstallOnIos, pushSupported } from "../lib/push.js";
-
-const ERR = {
-  unsupported: "متصفحك لا يدعم الإشعارات.",
-  server_off: "الإشعارات غير مفعّلة على الخادم حاليًا.",
-  denied: "تم رفض إذن الإشعارات. فعّله من إعدادات المتصفح أو الموقع ثم أعد المحاولة.",
-};
+import { disablePush, enablePush, isPushOn, needsInstallOnIos, pushSupported, testPush } from "../lib/push.js";
+import { PUSH_ERRORS, testMessage } from "../online/EnableNotifications.jsx";
 
 /** "Notifications on this device" card, used in both teacher and student settings. */
 export default function PushToggle() {
@@ -16,17 +11,33 @@ export default function PushToggle() {
   const [on, setOn] = useState(null); // null = checking
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState(null);
+  const [note, setNote] = useState(null);
   const supported = pushSupported();
-  const iosNeedsInstall = supported && needsInstallOnIos();
+  // An iPhone outside the installed app has no push support at all: say how to get it, not "unsupported".
+  const iosNeedsInstall = typeof navigator !== "undefined" && needsInstallOnIos();
 
   useEffect(() => {
     if (!supported) return;
-    currentSubscription().then((s) => setOn(Boolean(s) && Notification.permission === "granted")).catch(() => setOn(false));
-  }, [supported]);
+    isPushOn(user.id).then(setOn).catch(() => setOn(false));
+  }, [supported, user.id]);
+
+  const test = async () => {
+    setBusy(true);
+    setErr(null);
+    setNote(null);
+    try {
+      setNote(testMessage(await testPush()));
+    } catch (e) {
+      setErr(e?.message || "تعذّر إرسال الإشعار التجريبي.");
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const toggle = async () => {
     setBusy(true);
     setErr(null);
+    setNote(null);
     try {
       if (on) {
         await disablePush(user.id);
@@ -36,7 +47,7 @@ export default function PushToggle() {
         setOn(true);
       }
     } catch (e) {
-      setErr(ERR[e?.code] || e?.message || "تعذّر تغيير الإعداد.");
+      setErr(PUSH_ERRORS[e?.code] || e?.message || "تعذّر تغيير الإعداد.");
     } finally {
       setBusy(false);
     }
@@ -49,14 +60,22 @@ export default function PushToggle() {
         استقبل إشعارات مدار على هذا الجهاز حتى لو كان التطبيق مغلقًا.
       </p>
       {err && <Banner tone="err">{err}</Banner>}
-      {!supported && <Banner tone="info">متصفحك لا يدعم إشعارات الويب. جرّب Chrome أو Safari الحديث.</Banner>}
+      {note && <Banner tone="info">{note}</Banner>}
+      {!supported && !iosNeedsInstall && <Banner tone="info">متصفحك لا يدعم إشعارات الويب. جرّب Chrome أو Safari الحديث.</Banner>}
       {iosNeedsInstall && (
         <Banner tone="info">على الآيفون: افتح الموقع في Safari ← زر المشاركة ← «إضافة إلى الشاشة الرئيسية»، ثم افتح التطبيق من الأيقونة وفعّل الإشعارات.</Banner>
       )}
       {supported && !iosNeedsInstall && (
-        <Btn variant={on ? "ghost" : undefined} onClick={toggle} loading={busy} disabled={on === null}>
-          {on ? "إيقاف الإشعارات على هذا الجهاز" : "تفعيل الإشعارات على هذا الجهاز"}
-        </Btn>
+        <div className="row-actions">
+          {on && (
+            <Btn onClick={test} loading={busy}>
+              إرسال إشعار تجريبي
+            </Btn>
+          )}
+          <Btn variant={on ? "ghost" : undefined} onClick={toggle} loading={busy} disabled={on === null}>
+            {on ? "إيقاف الإشعارات على هذا الجهاز" : "تفعيل الإشعارات على هذا الجهاز"}
+          </Btn>
+        </div>
       )}
     </section>
   );

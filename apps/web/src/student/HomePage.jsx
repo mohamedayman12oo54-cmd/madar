@@ -8,6 +8,7 @@ import { ApiError } from "../lib/api.js";
 import { qrImageSrc } from "../lib/qr.js";
 import { PageHeader, Empty, fmtMonth } from "../dashboard/common.jsx";
 import VideoCard from "./VideoCard.jsx";
+import OnlineClasses from "../online/OnlineClasses.jsx";
 import "../agent/agent.css";
 
 export const STATE_LABEL = { good: "جيد", needs_follow_up: "يحتاج متابعة", at_risk: "معرّض للخطر" };
@@ -31,11 +32,17 @@ export function Stars({ value }) {
 export default function HomePage() {
   const [d, setD] = useState(null);
   const [err, setErr] = useState(null);
+  const [online, setOnline] = useState(null);
   useEffect(() => {
     studentApi
       .overview()
       .then(setD)
       .catch((e) => setErr(e instanceof ApiError ? e.message : "تعذّر تحميل بياناتك."));
+    // Extra, never blocking: the home page must still open if this one call fails.
+    const load = () => studentApi.onlineSessions().then(setOnline).catch(() => {});
+    load();
+    const t = setInterval(load, 60000);
+    return () => clearInterval(t);
   }, []);
 
   if (err)
@@ -69,13 +76,24 @@ export default function HomePage() {
           <Bell size={15} /> لديك {d.unread_notifications} إشعار غير مقروء
         </Link>
       )}
+      {online?.enabled && (
+        <section className="on-section">
+          <div className="dash-section-head">
+            <h2>الحصص الأونلاين</h2>
+            <Link className="dash-linkish" to="/learn/online">
+              عرض الكل
+            </Link>
+          </div>
+          <OnlineClasses rows={online.results.slice(0, 2)} join={studentApi.joinSession} />
+        </section>
+      )}
       <Link to="/learn/agent" className="ag-cta" style={{ marginBlockEnd: 14 }}>
         <span className="ag-cta-ic">
           <Bot size={22} />
         </span>
         <span>
           <strong>وكيل مدار الذكي</strong>
-          <span>يتابع مستواك ويجهّز لك اختبارات في النقاط التي تحتاج تقوية.</span>
+          <span>قيد التطوير حاليًا — اضغط لمعرفة المزيد ومشاهدة شكله المنتظر.</span>
         </span>
         <ArrowLeft size={18} className="ag-cta-go" />
       </Link>

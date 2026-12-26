@@ -200,6 +200,18 @@ export default function AttendancePage() {
           أدناه.
         </Banner>
       )}
+      {roster && isOpen && roster.session.meeting_url && (
+        <Banner tone="info">
+          حصة أونلاين: ضغط «دخول» {students.filter((s) => s.joined_at).length} من {students.length}. الضغط لا يعني
+          الحضور، فتأكد من القائمة داخل الاجتماع قبل الإغلاق.{" "}
+          <button className="mini-btn" disabled={busy} onClick={() => sessionAction(() => Promise.resolve())}>
+            تحديث
+          </button>{" "}
+          <button className="mini-btn" disabled={busy} onClick={() => sessionAction(schedulingApi.sessions.markJoined)}>
+            سجّلهم حاضرين
+          </button>
+        </Banner>
+      )}
       {roster && !isOpen && (
         <Banner tone="info">
           {roster.session.status === "planned"
@@ -345,6 +357,7 @@ export default function AttendancePage() {
                         </span>
                       )
                   )}
+                  {s.joined_at && <span className="stat-sub">ضغط دخول</span>}
                   {s.auto_absent && <span className="stat-sub">غياب تلقائي — يمكنك تغييره</span>}
                   {["attendance", "recitation"].map(
                     (kind) =>

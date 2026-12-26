@@ -74,6 +74,8 @@ class ContentPublishView(APIView):
                 return Response({"detail": "تم نشر هذا المحتوى من قبل.", "code": "already_published"}, status=409)
             if not item.has_targets():
                 raise serializers.ValidationError({"detail": "حدّد صفًا أو مجموعة أو طلابًا قبل النشر."})
+            if item.kind == ContentItem.Kind.VIDEO and not item.media_version:
+                raise serializers.ValidationError({"detail": "ارفع الفيديو قبل النشر."})
             if item.kind == ContentItem.Kind.PDF and not item.document_file:
                 raise serializers.ValidationError({"detail": "ارفع ملف PDF قبل النشر."})
             if item.kind == ContentItem.Kind.SUMMARY and not item.body.strip():

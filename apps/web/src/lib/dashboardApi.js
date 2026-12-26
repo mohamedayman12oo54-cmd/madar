@@ -60,6 +60,8 @@ export const schedulingApi = {
         { scheduled_at, ...(ends_at ? { ends_at } : {}) },
         T
       ),
+    setMeetingUrl: (id, meeting_url) => api.patch(`/scheduling/sessions/${id}/`, { meeting_url }, T),
+    markJoined: (id) => api.post(`/scheduling/sessions/${id}/attendance-from-joins/`, {}, T),
     generate: (payload) => api.post("/scheduling/sessions/generate/", payload, T),
     open: (id) => api.post(`/scheduling/sessions/${id}/open/`, {}, T),
     close: (id) => api.post(`/scheduling/sessions/${id}/close/`, {}, T),

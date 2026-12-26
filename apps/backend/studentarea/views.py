@@ -42,7 +42,9 @@ from environments.tenancy import IsEnvironmentMember
 from evaluation.models import MonthlyRating, PrivateNote, StudentState
 from financials.models import MonthlyPayment
 from notifications.models import Notification
-from scheduling.models import AttendanceRecord, RecitationRecord
+from scheduling.meeting import can_join, effective_meeting_url
+from scheduling.models import AttendanceRecord, RecitationRecord, SessionInstance, SessionJoin
+from scheduling.online import member_sessions, upcoming_rows
 
 from .models import Quiz, QuizAttempt
 
@@ -100,6 +102,8 @@ def _video_row(item):
         # ticket-protected) or embed the external player. The stored path is
         # deliberately NOT exposed.
         "source": item.source,
+        "media_version": item.media_version,
+        "tracking": item.tracking,
         "kind": item.kind,
         "can_quiz": _can_quiz(item),
     }
@@ -241,6 +245,33 @@ class EvaluationView(StudentView):
             "updated_at": n.updated_at,
         } for n in PrivateNote.objects.filter(enrollment=e).order_by("-created_at")[:MAX_ROWS]]
         return Response({"results": rows, "notes": notes})
+
+
+class OnlineSessionListView(StudentView):
+    """Upcoming online lessons of MY groups. Never carries the link: it is handed out only by joining."""
+
+    def get(self, request):
+        return Response(upcoming_rows(my_enrollment(request)))
+
+
+class OnlineSessionJoinView(StudentView):
+    """The link, to a member of the lesson's group, from an hour before the lesson until it ends."""
+
+    def post(self, request, pk):
+        enrollment = my_enrollment(request)
+        session = generics.get_object_or_404(member_sessions(enrollment), pk=pk)
+        url = effective_meeting_url(session)
+        if not url or not can_join(session):
+            raise serializers.ValidationError({"detail": "رابط الحصة يظهر قبل موعدها بساعة وحتى انتهائها."})
+        # A tap an hour early to check the link is not evidence of attending (and must not block an absence).
+        running = session.status == SessionInstance.Status.OPEN \
+            or timezone.now() >= session.scheduled_at - dt.timedelta(minutes=10)
+        if running:
+            join, created = SessionJoin.objects.get_or_create(
+                session=session, enrollment=enrollment, defaults={"environment": request.environment})
+            if not created:
+                join.save(update_fields=["last_joined_at"])
+        return Response({"url": url})
 
 
 class VideoListView(StudentView):

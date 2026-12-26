@@ -20,6 +20,8 @@ from config.months import current_month, month_bounds
 from financials.models import MonthlyPayment
 from learning import services as exam_services
 from learning.models import Attempt
+from notifications import outbox
+from notifications.models import PendingPush
 from scheduling.models import AttendanceRecord
 
 from .models import GuardianAlertSettings, GuardianMessage
@@ -31,9 +33,10 @@ EXAM_LOOKBACK = timedelta(days=30)
 def _send(environment_id, enrollment, key, title, body):
     try:
         with transaction.atomic():
-            GuardianMessage.objects.create(
+            message = GuardianMessage.objects.create(
                 environment_id=environment_id, enrollment=enrollment, kind=GuardianMessage.Kind.WARNING,
                 title=title, body=body, auto_key=key)
+            outbox.enqueue(PendingPush.Source.GUARDIAN_MESSAGE, [message.pk])
         return 1
     except IntegrityError:  # already sent for this period
         return 0

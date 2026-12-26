@@ -23,6 +23,22 @@ from .providers import get_provider
 EXPIRED = "انتهت صلاحية الإشعار قبل إرساله"
 
 
+def _stale_class_reminder(n) -> bool:
+    """A lesson reminder is only true while the lesson is still coming at the announced time."""
+    if n.type != Notification.Type.CLASS_REMINDER:
+        return False
+    from scheduling.models import ClassReminder, SessionInstance
+    from scheduling.online import LATE_GRACE
+
+    session = n.session
+    if session is None or session.status == SessionInstance.Status.CLOSED:
+        return True
+    if timezone.now() > session.scheduled_at + LATE_GRACE:
+        return True
+    announced = ClassReminder.objects.filter(notification_id=n.pk).values_list("scheduled_at", flat=True).first()
+    return announced is not None and announced != session.scheduled_at
+
+
 def deliver_pending(limit=100) -> dict:
     """-> {"sent": n, "failed": n, "expired": n}"""
     provider = get_provider()
@@ -36,7 +52,7 @@ def deliver_pending(limit=100) -> dict:
                  .filter(pk=pk, delivery_status=Notification.DeliveryStatus.PENDING).first())
             if n is None:  # another worker has it, or it was delivered since we listed it
                 continue
-            if n.created_at < cutoff:
+            if n.created_at < cutoff or _stale_class_reminder(n):
                 n.delivery_status = Notification.DeliveryStatus.FAILED
                 n.delivery_error = EXPIRED
                 expired += 1
