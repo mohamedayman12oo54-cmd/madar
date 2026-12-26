@@ -21,7 +21,8 @@ from accounts.permissions import IsStudent, IsTeacher
 from accounts.throttles import AttemptCooldown, UserRateThrottle, VideoUploadStartThrottle
 from environments.tenancy import IsEnvironmentMember
 
-from .models import ContentItem, Transcript, VideoProgress
+from . import watching
+from .models import ContentAvailability, ContentItem, Transcript, VideoProgress, WatchSession
 import re
 
 from .streaming import issue_ticket, resolve_ticket_full, stream_file
@@ -198,6 +199,13 @@ class VideoStreamView(APIView):
 class ProgressSerializer(serializers.Serializer):
     position_seconds = serializers.IntegerField(min_value=0, max_value=60 * 60 * 24)
     duration_seconds = serializers.IntegerField(min_value=0, max_value=60 * 60 * 24, required=False, default=0)
+    # Optional, so an already-open older page keeps working.
+    session_id = serializers.UUIDField(required=False)
+    media_version = serializers.CharField(required=False, allow_blank=True, max_length=16)
+    ranges = serializers.ListField(
+        child=serializers.ListField(child=serializers.FloatField(min_value=0, max_value=60 * 60 * 24),
+                                    min_length=2, max_length=2),
+        required=False, default=list, max_length=watching.MAX_RANGES_PER_REPORT)
 
 
 class VideoProgressView(APIView):
@@ -214,15 +222,65 @@ class VideoProgressView(APIView):
             raise generics.Http404
         ser = ProgressSerializer(data=request.data)
         ser.is_valid(raise_exception=True)
-        row, _ = VideoProgress.objects.get_or_create(
-            item=item, enrollment=enrollment,
-            defaults={"environment": request.environment})
-        row.apply(ser.validated_data["position_seconds"], ser.validated_data.get("duration_seconds", 0))
-        row.save()
+        row = _record(item, enrollment, ser.validated_data)
         return Response({
             "item_id": item.id, "position_seconds": row.position_seconds,
             "duration_seconds": row.duration_seconds, "percent": row.percent,
-            "completed": row.completed, "last_watched_at": row.last_watched_at,
+            "completed": row.completed, "watched_percent": row.watched_percent,
+            "last_watched_at": row.last_watched_at,
+        })
+
+
+@transaction.atomic
+def _record(item, enrollment, data):
+    version = item.media_version
+    row, _ = VideoProgress.objects.select_for_update().get_or_create(
+        item=item, enrollment=enrollment, defaults={"environment": item.environment, "media_version": version})
+    if data.get("media_version") and data["media_version"] != version:
+        return row  # a page still playing the replaced video
+    if row.media_version and version and row.media_version != version:
+        row.position_seconds = row.duration_seconds = row.percent = row.watched_percent = 0
+        row.completed, row.watched_ranges = False, []
+    row.media_version = version
+    row.apply(data["position_seconds"], data.get("duration_seconds", 0))
+    new = []
+    if row.duration_seconds:
+        new = watching.merge(data["ranges"], row.duration_seconds)
+        row.watched_ranges = watching.merge(row.watched_ranges + new, row.duration_seconds)
+        row.watched_percent = watching.percent(row.watched_ranges, row.duration_seconds)
+    row.save()
+    if "session_id" in data:
+        session, _ = WatchSession.objects.get_or_create(
+            enrollment=enrollment, item=item, session_key=str(data["session_id"]),
+            defaults={"environment": item.environment, "item_ref": item.pk, "media_version": version})
+        if session.media_version == version:
+            if new:
+                session.watched_ranges = watching.merge(session.watched_ranges + new, row.duration_seconds)
+                session.watched_seconds = watching.seconds(session.watched_ranges)
+            session.position_seconds = row.position_seconds
+            session.save()
+    return row
+
+
+class StudentHistoryView(APIView):
+    """Teacher view: when each video was available to one student, and their visits over time."""
+    permission_classes = IS_ENV_OWNER
+
+    def get(self, request, enrollment_id):
+        enrollment = generics.get_object_or_404(
+            Enrollment.objects.filter(environment=request.environment), pk=enrollment_id)
+        windows = ContentAvailability.objects.filter(enrollment=enrollment)[:500]
+        sessions = WatchSession.objects.filter(enrollment=enrollment)[:500]
+        return Response({
+            "availability": [{
+                "item_id": w.item_ref, "title": w.item_title, "available_from": w.available_from,
+                "available_until": w.available_until, "estimated": w.estimated,
+            } for w in windows],
+            "sessions": [{
+                "item_id": s.item_ref, "started_at": s.started_at, "last_event_at": s.last_event_at,
+                "watched_seconds": s.watched_seconds, "watched_ranges": s.watched_ranges,
+                "position_seconds": s.position_seconds, "media_version": s.media_version,
+            } for s in sessions],
         })
 
 
@@ -234,7 +292,8 @@ class ItemProgressView(APIView):
         item = _owned_item(request, pk)
         rows = (VideoProgress.objects.filter(item=item)
                 .select_related("enrollment", "enrollment__student"))
-        return Response({"results": [{
+        return Response({"tracking": item.tracking, "results": [{
+            "watched_percent": r.watched_percent,
             "enrollment_id": r.enrollment_id,
             "name": r.enrollment.display_name,
             "percent": r.percent,

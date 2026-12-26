@@ -1,13 +1,15 @@
 import { useEffect, useState } from "react";
-import { Plus, UsersRound, Pencil, Trash2, Clock, CalendarDays } from "lucide-react";
+import { Plus, UsersRound, Pencil, Trash2, Clock, CalendarDays, Video, Copy, Check } from "lucide-react";
 import { Field, TextInput, Btn, Banner, Modal } from "../auth/ui.jsx";
 import { gradesApi, groupsApi } from "../lib/academicsApi.js";
 import { ApiError } from "../lib/api.js";
 import { schedulingApi } from "../lib/dashboardApi.js";
 import { fmtClock, scheduleSummary } from "../lib/dates.js";
 import TimePicker from "../components/TimePicker.jsx";
+import { isMeetingLink, MEETING_LINK_HINT } from "../lib/meetingLink.js";
 import { useGrades } from "./useGrades.js";
 import { Confirm, Empty, PageHeader, fmtMoney } from "./common.jsx";
+import "../online/online.css";
 
 function AddGradeModal({ onClose, onCreated }) {
   const [name, setName] = useState("");
@@ -62,28 +64,78 @@ function AddGradeModal({ onClose, onCreated }) {
   );
 }
 
+/** The server's field errors (they can be nested, e.g. slots.0.end_time) as one readable line. */
+function errorText(e, fallback) {
+  if (!(e instanceof ApiError)) return fallback;
+  const flat = (v) => (typeof v === "string" ? [v] : Object.values(v || {}).flatMap(flat));
+  return (e.fields && flat(e.fields).join(" ")) || e.message;
+}
+
+function MeetingLinkField({ value, onChange, required }) {
+  const bad = value.trim() !== "" && !isMeetingLink(value.trim());
+  return (
+    <>
+      <Field
+        label="رابط الحصة (Teams)"
+        required={required}
+        error={bad ? MEETING_LINK_HINT : null}
+        hint="رابط واحد ثابت لكل حصص المجموعة. لا يراه إلا طلاب هذه المجموعة وأولياء أمورهم."
+      >
+        <TextInput
+          ltr
+          type="url"
+          inputMode="url"
+          autoComplete="off"
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          placeholder="https://teams.microsoft.com/l/meetup-join/..."
+        />
+      </Field>
+      <p className="stat-sub">
+        لأمان أعلى: فعّل «غرفة الانتظار» (Lobby) في اجتماع Teams، حتى لا يدخل من وصله الرابط من غير أعضاء المجموعة
+        إلا بموافقتك.
+      </p>
+    </>
+  );
+}
+
 function AddGroupModal({ grade, onClose, onCreated }) {
   const [name, setName] = useState("");
+  const [online, setOnline] = useState(false);
+  const [link, setLink] = useState("");
+  const [days, setDays] = useState([]);
+  const [from, setFrom] = useState("19:00");
+  const [to, setTo] = useState("21:00");
   const [err, setErr] = useState(null);
   const [saving, setSaving] = useState(false);
 
+  const ready = name.trim() && (!online || (isMeetingLink(link.trim()) && days.length > 0));
+
   const submit = async (e) => {
     e.preventDefault();
-    setSaving(true);
     setErr(null);
+    if (online && to <= from) {
+      setErr("وقت الانتهاء يجب أن يكون بعد وقت البداية في نفس اليوم.");
+      return;
+    }
+    setSaving(true);
     try {
-      const group = await groupsApi.create({ name: name.trim(), grade_id: grade.id });
-      onCreated(group);
+      const payload = { name: name.trim(), grade_id: grade.id };
+      if (online) {
+        payload.meeting_url = link.trim();
+        payload.slots = days.map((weekday) => ({ weekday, start_time: from, end_time: to }));
+      }
+      onCreated(await groupsApi.create(payload));
     } catch (e2) {
-      setErr(e2 instanceof ApiError ? e2.message : "تعذّر إنشاء المجموعة.");
+      setErr(errorText(e2, "تعذّر إنشاء المجموعة."));
     } finally {
       setSaving(false);
     }
   };
 
   return (
-    <Modal title={`إضافة مجموعة إلى «${grade.name}»`} onClose={onClose}>
-      <form onSubmit={submit} className="dash-form">
+    <Modal size="md" title={`إضافة مجموعة إلى «${grade.name}»`} onClose={onClose}>
+      <form onSubmit={submit} className="dash-form on-form">
         {err && <Banner tone="err">{err}</Banner>}
         <Field label="اسم المجموعة" required>
           <TextInput
@@ -93,7 +145,42 @@ function AddGroupModal({ grade, onClose, onCreated }) {
             autoFocus
           />
         </Field>
-        <Btn type="submit" loading={saving} loadingText="جارٍ الإنشاء…" disabled={!name.trim()}>
+        <label className="check-item">
+          <input type="checkbox" checked={online} onChange={(e) => setOnline(e.target.checked)} />
+          <Video size={16} /> هذه المجموعة لها حصص أونلاين
+        </label>
+        {online && (
+          <>
+            <MeetingLinkField value={link} onChange={setLink} required />
+            <fieldset className="on-fieldset">
+              <legend>أيام الحصة</legend>
+              <div className="check-grid">
+                {WEEKDAYS.map(([v, l]) => (
+                  <label key={v} className="check-item">
+                    <input
+                      type="checkbox"
+                      checked={days.includes(v)}
+                      onChange={() => setDays((d) => (d.includes(v) ? d.filter((x) => x !== v) : [...d, v]))}
+                    />
+                    {l}
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+            <div className="on-times">
+              <Field label="من">
+                <TimePicker value={from} onChange={setFrom} required />
+              </Field>
+              <Field label="إلى">
+                <TimePicker value={to} onChange={setTo} required />
+              </Field>
+            </div>
+            <p className="stat-sub">
+              قبل كل حصة بساعة يصل تذكير للطالب ولولي الأمر. يمكنك تعديل المواعيد لاحقًا من زر «المواعيد».
+            </p>
+          </>
+        )}
+        <Btn type="submit" loading={saving} loadingText="جارٍ الإنشاء…" disabled={!ready}>
           إنشاء المجموعة
         </Btn>
       </form>
@@ -101,37 +188,60 @@ function AddGroupModal({ grade, onClose, onCreated }) {
   );
 }
 
-function RenameGroupModal({ group, onClose, onRenamed }) {
+function EditGroupModal({ group, onClose, onSaved }) {
   const [name, setName] = useState(group.name);
+  const [link, setLink] = useState(group.meeting_url || "");
   const [err, setErr] = useState(null);
   const [saving, setSaving] = useState(false);
+  const linkOk = link.trim() === "" || isMeetingLink(link.trim());
 
   const submit = async (e) => {
     e.preventDefault();
     setSaving(true);
     setErr(null);
     try {
-      const updated = await groupsApi.update(group.id, { name: name.trim() });
-      onRenamed(updated);
+      onSaved(await groupsApi.update(group.id, { name: name.trim(), meeting_url: link.trim() }));
     } catch (e2) {
-      setErr(e2 instanceof ApiError ? e2.message : "تعذّر حفظ التعديل.");
+      setErr(errorText(e2, "تعذّر حفظ التعديل."));
     } finally {
       setSaving(false);
     }
   };
 
   return (
-    <Modal title="إعادة تسمية المجموعة" onClose={onClose}>
-      <form onSubmit={submit} className="dash-form">
+    <Modal size="md" title="تعديل المجموعة" onClose={onClose}>
+      <form onSubmit={submit} className="dash-form on-form">
         {err && <Banner tone="err">{err}</Banner>}
         <Field label="اسم المجموعة" required>
           <TextInput value={name} onChange={(e) => setName(e.target.value)} autoFocus />
         </Field>
-        <Btn type="submit" loading={saving} loadingText="جارٍ الحفظ…" disabled={!name.trim()}>
+        <MeetingLinkField value={link} onChange={setLink} />
+        {group.meeting_url && link.trim() === "" && (
+          <Banner tone="info">بحفظ الحقل فارغًا تتوقف الحصص الأونلاين وتذكيراتها لهذه المجموعة.</Banner>
+        )}
+        <Btn type="submit" loading={saving} loadingText="جارٍ الحفظ…" disabled={!name.trim() || !linkOk}>
           حفظ
         </Btn>
       </form>
     </Modal>
+  );
+}
+
+function CopyLink({ url }) {
+  const [done, setDone] = useState(false);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(url);
+      setDone(true);
+      setTimeout(() => setDone(false), 2000);
+    } catch {
+      window.prompt("انسخ رابط الحصة", url);
+    }
+  };
+  return (
+    <button type="button" className="mini-btn" onClick={copy}>
+      {done ? <Check size={13} /> : <Copy size={13} />} {done ? "تم النسخ" : "نسخ الرابط"}
+    </button>
   );
 }
 
@@ -252,6 +362,9 @@ function SchedulesModal({ group, onClose, onChanged }) {
       text="الموعد الأسبوعي توقّع للحصة المعتادة؛ يمكنك توليد جلسات منه من صفحة «الجلسات»."
       onClose={onClose}
     >
+      {group.meeting_url && (
+        <Banner tone="info">مجموعة أونلاين: كل موعد هنا حصة أونلاين، ويصل تذكيرها قبلها بساعة.</Banner>
+      )}
       {status === "loading" && <p className="field-msg">جاري التحميل...</p>}
       {status === "error" && <Banner tone="err">تعذّر تحميل المواعيد.</Banner>}
       {status === "ready" &&
@@ -450,6 +563,11 @@ export default function GroupsPage() {
             <div key={g.id} className="dash-card">
               <div className="k">
                 <UsersRound size={14} /> {g.name}
+                {g.meeting_url && (
+                  <span className="chip-s good">
+                    <Video size={12} /> أونلاين
+                  </span>
+                )}
               </div>
               <div className="v">{g.student_count}</div>
               <div className="k">طالب نشط</div>
@@ -466,9 +584,10 @@ export default function GroupsPage() {
                 <button className="mini-btn" onClick={() => setModal({ schedules: g })}>
                   <Clock size={13} /> المواعيد
                 </button>
-                <button className="mini-btn" onClick={() => setModal({ rename: g })}>
-                  <Pencil size={13} /> تسمية
+                <button className="mini-btn" onClick={() => setModal({ edit: g })}>
+                  <Pencil size={13} /> تعديل
                 </button>
+                {g.meeting_url && <CopyLink url={g.meeting_url} />}
                 <button className="mini-btn danger" aria-label="حذف" onClick={() => setModal({ deleteGroup: g })}>
                   <Trash2 size={13} />
                 </button>
@@ -560,11 +679,11 @@ export default function GroupsPage() {
           }}
         />
       )}
-      {modal?.rename && (
-        <RenameGroupModal
-          group={modal.rename}
+      {modal?.edit && (
+        <EditGroupModal
+          group={modal.edit}
           onClose={() => setModal(null)}
-          onRenamed={() => {
+          onSaved={() => {
             setModal(null);
             loadGroups(activeGradeId);
           }}

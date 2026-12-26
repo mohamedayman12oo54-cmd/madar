@@ -231,6 +231,8 @@ class AllowAnyRouteEnumerationTests(SimpleTestCase):
         # Launch campaigns (public link): shows the offer and adds ONE application; throttled, capacity-locked.
         "campaigns.public.CampaignInfoView",
         "campaigns.public.CampaignSubmitView",
+        # A guardian's lesson reminder link: a signed pass for ONE lesson, re-checked on every use; throttled.
+        "scheduling.class_pass.ClassPassView",
     })
 
     def test_the_allow_any_route_set_is_exactly_the_expected_one(self):

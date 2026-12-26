@@ -2,6 +2,7 @@ from django.utils import timezone
 from rest_framework import serializers
 
 from academics.models import Enrollment, Grade, Group
+from curriculum.models import QuestionTopic
 
 from .models import Choice, Exam, Question
 
@@ -60,11 +61,16 @@ class ExamWriteSerializer(serializers.ModelSerializer):
         return attrs
 
     def _save_questions(self, exam, questions):
+        # Questions are recreated on every edit: carry topic mappings over to the ones whose text is unchanged.
+        old = list(QuestionTopic.objects.filter(question__exam=exam)
+                   .values_list("question__text", "topic_id", "approved"))
         exam.questions.all().delete()
         for qi, q in enumerate(questions):
             qq = Question.objects.create(exam=exam, order=qi, text=q["text"], points=q["points"])
             Choice.objects.bulk_create([Choice(question=qq, order=ci, text=c["text"], is_correct=c["is_correct"])
                                         for ci, c in enumerate(q["choices"])])
+            QuestionTopic.objects.bulk_create([QuestionTopic(question=qq, topic_id=t, approved=ok)
+                                               for text, t, ok in old if text == q["text"]], ignore_conflicts=True)
 
     def _save_targets(self, exam, data):
         if "grade_ids" in data:

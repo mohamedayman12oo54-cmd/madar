@@ -26,8 +26,11 @@ from accounts.views import consume_pending, otp_debug_field, send_pending_code
 from config.months import current_month
 from evaluation.models import MonthlyRating, StudentState
 from financials.models import MonthlyPayment
-from notifications.models import Notification
+from notifications import outbox
+from notifications.models import Notification, PendingPush
+from scheduling.meeting import can_join, effective_meeting_url
 from scheduling.models import AttendanceRecord, RecitationRecord
+from scheduling.online import member_sessions, upcoming_rows
 
 from .auth import IsParent, SESSION_TTL_SECONDS, guardian_visible_q, issue_session
 from .models import MAX_REPLIES_PER_MESSAGE, GuardianMessage, GuardianReply
@@ -246,8 +249,23 @@ class GuardianReplyView(APIView):
             reply = GuardianReply.objects.create(
                 environment_id=message.environment_id, message=message, enrollment=enrollment,
                 body=ser.validated_data["body"])
+            outbox.enqueue(PendingPush.Source.GUARDIAN_REPLY, [reply.pk])  # to the teacher's phone
         return Response({"id": reply.pk, "body": reply.body, "created_at": reply.created_at},
                         status=status.HTTP_201_CREATED)
+
+
+class GuardianSessionJoinView(APIView):
+    """The meeting link of one online lesson of THIS child's group, from an hour before it starts until it ends.
+    Nothing is recorded: a guardian opening the link says nothing about the child attending."""
+
+    permission_classes = [IsParent]
+
+    def post(self, request, pk):
+        session = get_object_or_404(member_sessions(request.user.enrollment), pk=pk)
+        url = effective_meeting_url(session)
+        if not url or not can_join(session):
+            raise serializers.ValidationError({"detail": "رابط الحصة يظهر قبل موعدها بساعة وحتى انتهائها."})
+        return Response({"url": url})
 
 
 class GuardianOverviewView(APIView):
@@ -289,9 +307,10 @@ class GuardianOverviewView(APIView):
             "rating": notes_by_month[s.month].value if s.month in notes_by_month else None,
         } for s in states]
 
+        # Lesson reminders have their own section (`online`); here they would bury absences and warnings.
         notifications = Notification.objects.filter(
             environment=enrollment.environment, recipient=enrollment.student,
-        ).order_by("-created_at")[:30]
+        ).exclude(type=Notification.Type.CLASS_REMINDER).order_by("-created_at")[:30]
 
         return Response({
             "student": {
@@ -321,6 +340,7 @@ class GuardianOverviewView(APIView):
             "evaluation": evaluation,
             "exams": exam_results(enrollment),
             "schedule": class_schedule(enrollment),
+            "online": upcoming_rows(enrollment),
             "videos": video_watching(enrollment),
             "quizzes": quiz_results(enrollment),
             "trend": monthly_trend(enrollment),

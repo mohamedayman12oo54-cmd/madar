@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { ArrowRight, ChevronDown, FileQuestion, MessagesSquare } from "lucide-react";
 import { Banner, Btn } from "../auth/ui.jsx";
 import { studentApi } from "../lib/studentApi.js";
 import { ApiError } from "../lib/api.js";
 import { safeEmbedUrl } from "../lib/video.js";
+import { newSessionId } from "../lib/watchRanges.js";
 import { PageHeader } from "../dashboard/common.jsx";
 import VideoPlayer from "../components/VideoPlayer.jsx";
 import { useQuiz } from "./useQuiz.js";
@@ -34,11 +35,13 @@ export default function VideoDetailPage() {
     return cancel;
   }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const sessionId = useMemo(() => newSessionId(), [id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const version = item?.media_version;
+  // Returns the promise: the player resends the watched stretches if this fails.
   const saveProgress = useCallback(
-    (position, duration) => {
-      studentApi.videoProgress(id, position, duration).catch(() => {});
-    },
-    [id]
+    (position, duration, ranges) =>
+      studentApi.videoProgress(id, position, duration, { session_id: sessionId, media_version: version, ranges }),
+    [id, sessionId, version]
   );
 
   const back = (

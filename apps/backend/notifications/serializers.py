@@ -55,11 +55,24 @@ class NotificationSerializer(serializers.ModelSerializer):
             "groups": [g.name for g in x.target_groups.all()],
         }
 
+    lesson = serializers.SerializerMethodField()
+
+    def get_lesson(self, obj):
+        """Present on a collapsed lesson-reminder row: ONE line per lesson saying which group and how many."""
+        if obj.type != Notification.Type.CLASS_REMINDER or obj.session_id is None:
+            return None
+        return {
+            "group": obj.session.group.name,
+            "scheduled_at": obj.session.scheduled_at,
+            "recipient_count": Notification.objects.filter(type=obj.type, session_id=obj.session_id)
+            .values("recipient_id").distinct().count(),
+        }
+
     class Meta:
         model = Notification
         fields = [
             "id", "type", "type_label", "title", "body", "student", "session",
-            "broadcast", "content_item", "exam", "delivery_status", "delivery_error", "delivered_at", "created_at",
+            "broadcast", "content_item", "exam", "lesson", "delivery_status", "delivery_error", "delivered_at", "created_at",
         ]
 
     def get_student(self, obj):

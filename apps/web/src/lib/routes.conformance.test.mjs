@@ -16,14 +16,11 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const BACKEND = join(ROOT, "backend");
 const LIB = join(ROOT, "src", "lib");
 
-/** `path("api/v1/<prefix>", include("<app>.urls"))` -> { app: prefix } */
+/** `path("api/v1/<prefix>", include("<app>.<module>"))` -> [[app, module, prefix]]. One app may include several url
+ *  modules (learning.urls + learning.student_urls, parents.urls + parents.teacher_urls). */
 function rootPrefixes() {
   const src = readFileSync(join(BACKEND, "config", "urls.py"), "utf8");
-  const out = {};
-  for (const m of src.matchAll(/path\(\s*"api\/v1\/([^"]*)"\s*,\s*include\(\s*"(\w+)\.urls"/g)) {
-    out[m[2]] = m[1];
-  }
-  return out;
+  return [...src.matchAll(/path\(\s*"api\/v1\/([^"]*)"\s*,\s*include\(\s*"(\w+)\.(\w+)"/g)].map((m) => [m[2], m[3], m[1]]);
 }
 
 /** Collapse every url parameter to a single placeholder so `<int:pk>` in
@@ -39,8 +36,8 @@ const normalize = (p) =>
 
 function backendRoutes() {
   const routes = new Set();
-  for (const [app, prefix] of Object.entries(rootPrefixes())) {
-    const f = join(BACKEND, app, "urls.py");
+  for (const [app, module, prefix] of rootPrefixes()) {
+    const f = join(BACKEND, app, `${module}.py`);
     if (!existsSync(f)) continue;
     for (const m of readFileSync(f, "utf8").matchAll(/path\(\s*"([^"]*)"/g)) {
       routes.add(normalize("/" + prefix + m[1]));

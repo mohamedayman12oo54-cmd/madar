@@ -8,6 +8,8 @@ urlpatterns = [
     path("recitation/", v.RecitationView.as_view()),
     path("payments/", v.PaymentsView.as_view()),
     path("evaluation/", v.EvaluationView.as_view()),
+    path("sessions/", v.OnlineSessionListView.as_view()),
+    path("sessions/<int:pk>/join/", v.OnlineSessionJoinView.as_view()),
     path("videos/", v.VideoListView.as_view()),
     path("videos/<int:pk>/", v.VideoDetailView.as_view()),
     path("materials/", v.MaterialListView.as_view()),

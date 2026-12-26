@@ -49,6 +49,7 @@ def _start() -> None:
 
 def _drain() -> None:
     global _running, _rerun
+    from . import outbox
     from .delivery import deliver_pending
 
     try:
@@ -57,6 +58,8 @@ def _drain() -> None:
                 _rerun = False
             result = deliver_pending()
             log.info("notification delivery pass sent=%(sent)s failed=%(failed)s expired=%(expired)s", result)
+            extra = outbox.deliver()  # guardians, teacher replies, support answers
+            log.info("other pushes done=%(done)s retry=%(retry)s expired=%(expired)s", extra)
             with _lock:
                 if not _rerun:
                     _running = False

@@ -12,4 +12,5 @@ urlpatterns = [
     path("push/public-key/", push_views.PushPublicKeyView.as_view()),
     path("push/subscribe/", push_views.PushSubscribeView.as_view()),
     path("push/unsubscribe/", push_views.PushUnsubscribeView.as_view()),
+    path("push/test/", push_views.PushTestView.as_view()),
 ]

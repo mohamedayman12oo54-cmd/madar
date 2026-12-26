@@ -18,12 +18,13 @@ HAVE_FFMPEG = bool(shutil.which("ffmpeg") and shutil.which("ffprobe"))
 
 
 def make_clip(height=720, seconds=2):
-    """A REAL playable mp4, so ffprobe/ffmpeg exercise the true code path."""
+    """A REAL playable mp4, so ffprobe/ffmpeg exercise the true code path. Encoded loosely (ultrafast) like a phone
+    recording, so a smaller rendition of it is reliably smaller on any ffmpeg build."""
     width = height * 16 // 9 // 2 * 2
     out = os.path.join(tempfile.mkdtemp(), "clip.mp4")
     subprocess.run(
         ["ffmpeg", "-nostdin", "-v", "error", "-f", "lavfi", "-i", f"testsrc=size={width}x{height}:rate=15",
-         "-f", "lavfi", "-i", "sine=frequency=440", "-t", str(seconds), "-c:v", "libx264", "-pix_fmt", "yuv420p",
+         "-f", "lavfi", "-i", "sine=frequency=440", "-t", str(seconds), "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
          "-c:a", "aac", "-shortest", out], check=True)
     with open(out, "rb") as fh:
         return fh.read()

@@ -4,6 +4,7 @@ from rest_framework import serializers
 
 from academics.models import Group
 
+from .meeting import validate_meeting_url
 from .models import Schedule, SessionInstance
 
 
@@ -20,7 +21,7 @@ class SessionInstanceSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = SessionInstance
-        fields = ["id", "group", "scheduled_at", "ends_at", "auto_close_at", "status", "opened_at", "closed_at",
+        fields = ["id", "group", "scheduled_at", "ends_at", "meeting_url", "auto_close_at", "status", "opened_at", "closed_at",
                   "reopened_count", "created_at"]
 
     def get_group(self, obj):
@@ -36,7 +37,7 @@ class SessionInstanceCreateSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = SessionInstance
-        fields = ["id", "group_id", "scheduled_at", "ends_at"]
+        fields = ["id", "group_id", "scheduled_at", "ends_at", "meeting_url"]
         read_only_fields = ["id"]
 
     def validate(self, attrs):
@@ -64,7 +65,7 @@ class SessionInstanceRescheduleSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = SessionInstance
-        fields = ["scheduled_at", "ends_at"]
+        fields = ["scheduled_at", "ends_at", "meeting_url"]
 
     def validate(self, attrs):
         start = attrs.get("scheduled_at", self.instance.scheduled_at if self.instance else None)
@@ -82,7 +83,7 @@ class ScheduleSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Schedule
-        fields = ["id", "group", "weekday", "weekday_label", "start_time", "end_time"]
+        fields = ["id", "group", "weekday", "weekday_label", "start_time", "end_time", "meeting_url"]
 
     def get_group(self, obj):
         return {"id": obj.group_id, "name": obj.group.name}
@@ -96,7 +97,7 @@ class ScheduleWriteSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Schedule
-        fields = ["id", "group_id", "weekday", "start_time", "end_time"]
+        fields = ["id", "group_id", "weekday", "start_time", "end_time", "meeting_url"]
         read_only_fields = ["id"]
 
     def validate_group_id(self, value):
@@ -159,6 +160,8 @@ class BulkSessionSerializer(serializers.Serializer):
 
     scheduled_at = serializers.DateTimeField()
     ends_at = serializers.DateTimeField(required=False, allow_null=True, default=None)
+    meeting_url = serializers.CharField(required=False, allow_blank=True, default="", max_length=500,
+                                        validators=[validate_meeting_url])
     grade_id = serializers.IntegerField(required=False)
     group_ids = serializers.ListField(child=serializers.IntegerField(), required=False, default=list, max_length=200)
 

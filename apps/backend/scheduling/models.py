@@ -31,6 +31,8 @@ from django.utils import timezone
 from academics.models import Enrollment, Group
 from environments.tenancy import TenantOwnedModel
 
+from .meeting import validate_meeting_url
+
 
 class Schedule(TenantOwnedModel):
     WEEKDAYS = [
@@ -44,6 +46,8 @@ class Schedule(TenantOwnedModel):
     # When the lesson ends (same day). Sessions generated from this slot get
     # `ends_at` from it and close themselves at that time. Empty = no auto-close.
     end_time = models.TimeField(null=True, blank=True)
+    # Copied to the sessions generated from this slot. Empty = in person.
+    meeting_url = models.CharField(max_length=500, blank=True, validators=[validate_meeting_url])
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -69,6 +73,8 @@ class SessionInstance(TenantOwnedModel):
     # (see auto_close_at) and records Absent for every unmarked member.
     # Empty = it only closes when the teacher closes it.
     ends_at = models.DateTimeField(null=True, blank=True)
+    # An online session has a meeting link; empty = in person.
+    meeting_url = models.CharField(max_length=500, blank=True, validators=[validate_meeting_url])
     status = models.CharField(max_length=10, choices=Status.choices, default=Status.PLANNED)
     opened_at = models.DateTimeField(null=True, blank=True)
     closed_at = models.DateTimeField(null=True, blank=True)
@@ -285,3 +291,49 @@ class CheckinLink(TenantOwnedModel):
     def is_usable(self, now=None):
         now = now or timezone.now()
         return self.revoked_at is None and self.expires_at > now and self.session.status == SessionInstance.Status.OPEN
+
+
+class CancelledSlot(TenantOwnedModel):
+    """The teacher removed (or moved) an upcoming online lesson. Remembered so the weekly timetable does not put it
+    straight back and remind the class about a lesson that is not happening."""
+
+    group = models.ForeignKey(Group, on_delete=models.CASCADE, related_name="cancelled_slots")
+    scheduled_at = models.DateTimeField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["group", "scheduled_at"], name="unique_cancelled_slot")]
+
+
+class ClassReminder(TenantOwnedModel):
+    """One "your lesson starts soon" reminder. The unique constraint is what makes it send ONCE however many web
+    workers and cron jobs run at the same time. A lesson moved to another time gets a new reminder."""
+
+    class Audience(models.TextChoices):
+        STUDENT = "student", "الطالب"
+        GUARDIAN = "guardian", "ولي الأمر"
+
+    session = models.ForeignKey(SessionInstance, on_delete=models.CASCADE, related_name="reminders")
+    enrollment = models.ForeignKey(Enrollment, on_delete=models.CASCADE, related_name="class_reminders")
+    audience = models.CharField(max_length=8, choices=Audience.choices)
+    scheduled_at = models.DateTimeField()  # the start time this reminder announced
+    notification = models.ForeignKey("notifications.Notification", on_delete=models.SET_NULL,
+                                     null=True, blank=True, related_name="+")
+    attempts = models.PositiveSmallIntegerField(default=0)
+    delivered_at = models.DateTimeField(null=True, blank=True)  # guardian push accepted by the push service
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(
+            fields=["session", "enrollment", "audience", "scheduled_at"], name="unique_class_reminder")]
+
+
+class SessionJoin(TenantOwnedModel):
+    """A student pressed "join". Evidence for the teacher, NOT attendance: opening a link proves nothing."""
+    session = models.ForeignKey(SessionInstance, on_delete=models.CASCADE, related_name="joins")
+    enrollment = models.ForeignKey(Enrollment, on_delete=models.CASCADE, related_name="session_joins")
+    first_joined_at = models.DateTimeField(auto_now_add=True)
+    last_joined_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["session", "enrollment"], name="unique_session_join")]

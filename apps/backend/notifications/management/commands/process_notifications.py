@@ -14,6 +14,7 @@ import time
 
 from django.core.management.base import BaseCommand
 from control.jobs import record_run
+from notifications import outbox
 from notifications.delivery import deliver_pending
 
 
@@ -38,6 +39,7 @@ class Command(BaseCommand):
     def run_once(self, options):
         with record_run("process_notifications") as run:
             r = deliver_pending(limit=options["limit"])
+            outbox.deliver()  # the same events for guardians, plus teacher/support replies
             run.processed = r["sent"] + r["failed"] + r["expired"]
             run.failed = r["failed"] + r["expired"]
         self.stdout.write(self.style.SUCCESS(

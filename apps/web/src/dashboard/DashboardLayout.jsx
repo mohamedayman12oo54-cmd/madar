@@ -9,6 +9,8 @@ import { notificationsApi } from "../lib/dashboardApi.js";
 import { formatPhone } from "../lib/phone.js";
 import { dashboardNav, dashboardNavGroups, mobileTabs, quickActions } from "./nav.js";
 import BillingBanner from "./BillingBanner.jsx";
+import EnableNotifications from "../online/EnableNotifications.jsx";
+import { enablePush, isPushOn, serverPushEnabled, testPush } from "../lib/push.js";
 import PlansWelcome from "./PlansWelcome.jsx";
 import "./billing.css";
 import "./dashboard.css";
@@ -311,11 +313,27 @@ export default function DashboardLayout() {
         </header>
         <main className="dash-body">
           <BillingBanner />
+          <TeacherPushInvite />
           <PlansWelcome />
           <Outlet context={{ refreshFailed }} />
         </main>
         <BottomBar onMore={() => setDrawerOpen(true)} badges={badges} />
       </div>
     </div>
+  );
+}
+
+function TeacherPushInvite() {
+  const { user } = useSession();
+  return (
+    <EnableNotifications
+      reason="لتصلك ردود أولياء الأمور وردود الدعم وإشعارات المنصة حتى والتطبيق مغلق."
+      api={{
+        serverEnabled: serverPushEnabled,
+        isOn: () => isPushOn(user.id),
+        enable: () => enablePush(user.id),
+        test: testPush,
+      }}
+    />
   );
 }

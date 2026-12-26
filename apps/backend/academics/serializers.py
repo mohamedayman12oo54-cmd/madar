@@ -36,7 +36,7 @@ class GroupSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Group
-        fields = ["id", "name", "grade_id", "student_count", "schedules", "created_at"]
+        fields = ["id", "name", "grade_id", "student_count", "schedules", "meeting_url", "created_at"]
         read_only_fields = ["id", "created_at"]
 
     def get_student_count(self, obj):
@@ -47,9 +47,20 @@ class GroupSerializer(serializers.ModelSerializer):
         ("السبت، الثلاثاء") instead of showing a group with no timing."""
         return [
             {"id": s.id, "weekday": s.weekday, "weekday_label": s.get_weekday_display(),
-             "start_time": s.start_time}
+             "start_time": s.start_time, "end_time": s.end_time}
             for s in obj.schedules.all()
         ]
+
+
+class WeeklySlotSerializer(serializers.Serializer):
+    weekday = serializers.ChoiceField(choices=[5, 6, 0, 1, 2, 3, 4])
+    start_time = serializers.TimeField()
+    end_time = serializers.TimeField()
+
+    def validate(self, attrs):
+        if attrs["end_time"] <= attrs["start_time"]:
+            raise serializers.ValidationError("وقت الانتهاء يجب أن يكون بعد وقت البداية في نفس اليوم.")
+        return attrs
 
 
 class GroupWriteSerializer(serializers.ModelSerializer):
@@ -60,11 +71,19 @@ class GroupWriteSerializer(serializers.ModelSerializer):
     environment."""
 
     grade_id = serializers.IntegerField(write_only=True)
+    # Optional weekly timetable created together with the group (all or nothing).
+    slots = WeeklySlotSerializer(many=True, write_only=True, required=False, max_length=14)
 
     class Meta:
         model = Group
-        fields = ["id", "name", "grade_id"]
+        fields = ["id", "name", "grade_id", "meeting_url", "slots"]
         read_only_fields = ["id"]
+
+    def validate_slots(self, value):
+        keys = [(s["weekday"], s["start_time"]) for s in value]
+        if len(keys) != len(set(keys)):
+            raise serializers.ValidationError("يوجد موعد مكرر.")
+        return value
 
     def validate_name(self, value):
         value = value.strip()
@@ -80,8 +99,15 @@ class GroupWriteSerializer(serializers.ModelSerializer):
         return grade
 
     def create(self, validated_data):
+        from scheduling.models import Schedule
+
+        slots = validated_data.pop("slots", [])
         validated_data["grade"] = validated_data.pop("grade_id")
-        return super().create(validated_data)
+        with transaction.atomic():
+            group = super().create(validated_data)
+            Schedule.objects.bulk_create(
+                [Schedule(environment_id=group.environment_id, group=group, **slot) for slot in slots])
+        return group
 
     def to_representation(self, instance):
         return GroupSerializer(instance, context=self.context).data
@@ -94,7 +120,7 @@ class GroupRenameSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Group
-        fields = ["name"]
+        fields = ["name", "meeting_url"]
 
     def validate_name(self, value):
         value = value.strip()

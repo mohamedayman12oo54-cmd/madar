@@ -356,3 +356,31 @@ test("a paused video with hidden controls shows a big play mark", async () => {
   await ev($(".player-frame"), "mousemove");
   assert.equal($(".player-bigplay"), null);
 });
+
+test("only played stretches are reported: on pause, and again on leaving the page", async () => {
+  const sent = [];
+  document.body.innerHTML = "<div id='root'></div>";
+  const root = createRoot($("#root"));
+  roots.push(root);
+  const onProgress = async (position, duration, ranges) => sent.push(ranges);
+  await act(async () => {
+    root.render(React.createElement(VideoPlayer, { itemId: 7, ticketFor: async () => ({ ticket: "T" }), onProgress }));
+  });
+  await flush();
+  const v = $("video");
+  const at = (t) =>
+    act(async () => {
+      v.currentTime = t;
+      v.dispatchEvent(new w.Event("timeupdate"));
+    });
+  await act(async () => v.play());
+  for (const t of [1, 2, 3]) await at(t);
+  await act(async () => v.dispatchEvent(new w.Event("seeking")));
+  for (const t of [90, 91]) await at(t);
+  await act(async () => v.pause());
+  assert.deepEqual(sent.flat(), [[1, 3], [90, 91]], "3s to 90s was skipped, not watched");
+  await act(async () => v.play());
+  await at(92);
+  await act(async () => w.dispatchEvent(new w.Event("pagehide")));
+  assert.deepEqual(sent.at(-1), [[91, 92]]);
+});

@@ -3,8 +3,8 @@ The only place notifications are created. Always called by domain code INSIDE
 the same transaction.atomic() block as the domain change (ADR-005), never
 from a view directly and never talking to a provider.
 """
-from . import dispatch
-from .models import Notification
+from . import dispatch, outbox
+from .models import Notification, PendingPush
 
 T = Notification.Type
 
@@ -21,6 +21,8 @@ def notify_enrollment(enrollment, type_, title, body="", session=None, exam=None
         enrollment=enrollment, type=type_, title=title[:150], body=body[:500], session=session, exam=exam,
     )
     dispatch.kick()  # deliver now (after the surrounding transaction commits), not whenever a worker polls
+    if type_ != T.CLASS_REMINDER:  # guardians have their own lesson reminder
+        outbox.enqueue(PendingPush.Source.GUARDIAN_NOTIFICATION, [n.pk], kick=False)
     return n
 
 
@@ -39,6 +41,8 @@ def notify_many(enrollments, type_, title, body="", broadcast=None, content_item
     created = Notification.objects.bulk_create(rows)
     if created:
         dispatch.kick()
+        if type_ != T.CLASS_REMINDER:
+            outbox.enqueue(PendingPush.Source.GUARDIAN_NOTIFICATION, [n.pk for n in created], kick=False)
     return created
 
 

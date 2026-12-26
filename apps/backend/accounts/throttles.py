@@ -403,3 +403,23 @@ class VideoUploadChunkThrottle(UserRateThrottle):
     attempts allowance (a 1 GB video is ~60 chunks); this only stops a runaway client."""
 
     scope = "video-upload-chunk"
+
+
+class ClassPassRateThrottle(IPRateThrottle):
+    """The guardian's lesson pass (public). Generous: a whole class of parents may share one mobile carrier IP."""
+    scope = "class-pass"
+
+
+class PushTestRateThrottle(UserRateThrottle):
+    scope = "push-test"
+
+
+class GuardianPushTestThrottle(SimpleRateThrottle):
+    """"Send me a test notification" from the guardian portal, per child."""
+    scope = "push-test"
+
+    def get_cache_key(self, request, view):
+        enrollment_id = getattr(request.user, "enrollment_id", None)
+        if enrollment_id is None:
+            return None
+        return self.cache_format % {"scope": self.scope, "ident": f"guardian-{enrollment_id}"}

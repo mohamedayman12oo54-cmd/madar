@@ -49,6 +49,7 @@ import { OrbitBig } from "./auth/ui.jsx";
 const AppRoutes = lazy(() => import("./dashboard/AppRoutes.jsx"));
 const StudentRoutes = lazy(() => import("./student/StudentRoutes.jsx"));
 const ParentPortal = lazy(() => import("./parent/ParentPortal.jsx"));
+const JoinClassPage = lazy(() => import("./online/JoinClassPage.jsx"));
 const ParentAgentPage = lazy(() => import("./agent/ParentAgent.jsx"));
 const AgentPreview = import.meta.env.DEV ? lazy(() => import("./agent/AgentPreview.jsx")) : null;
 const TeamRoutes = lazy(() => import("./team/TeamRoutes.jsx"));
@@ -122,7 +123,9 @@ export default function App() {
   const isLearn = location.pathname === "/learn" || location.pathname.startsWith("/learn/");
 
   const isParent = location.pathname === "/parent";
-  const isParentAgent = location.pathname === "/parent/agent";
+  const isParentAgent = location.pathname === "/parent/agent" || location.pathname === "/parent/agent/preview";
+  // Opened from a guardian's lesson reminder: the signed pass is in the URL fragment, no sign-in involved.
+  const isJoinClass = location.pathname === "/join-class";
   // Design preview on mock data (no login). Exists only in `vite dev`; production builds drop it entirely.
   const isAgentPreview = import.meta.env.DEV && location.pathname === "/preview/agent";
   const isTeam = location.pathname === "/team" || location.pathname.startsWith("/team/");
@@ -175,6 +178,16 @@ export default function App() {
       <MotionConfig reducedMotion="user">
         <Suspense fallback={<AreaFallback />}>
           <AgentPreview />
+        </Suspense>
+      </MotionConfig>
+    );
+  }
+
+  if (isJoinClass) {
+    return (
+      <MotionConfig reducedMotion="user">
+        <Suspense fallback={<AreaFallback />}>
+          <JoinClassPage />
         </Suspense>
       </MotionConfig>
     );

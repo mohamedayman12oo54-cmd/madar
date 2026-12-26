@@ -4,6 +4,7 @@ The teacher's side of the guardian portal: send a warning / note about ONE child
 Strictly environment-scoped like every teacher endpoint: the enrollment must belong to the caller's own
 environment, whatever id the body names.
 """
+from django.db import transaction
 from django.db.models import Count
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
@@ -15,6 +16,8 @@ from academics.models import Enrollment
 from accounts.permissions import IsTeacher
 from accounts.throttles import GuardianMessageRateThrottle
 from environments.tenancy import IsEnvironmentMember
+from notifications import outbox
+from notifications.models import PendingPush
 
 from .auth import guardian_visible_q
 from .models import GuardianAlertSettings, GuardianMessage, GuardianReply
@@ -66,9 +69,11 @@ class GuardianMessageView(APIView):
             raise serializers.ValidationError(
                 {"detail": "لا يوجد رقم ولي أمر مسجّل لهذا الطالب. أضفه من تعديل بيانات الطالب أولًا.",
                  "code": "no_guardian_phone"})
-        message = GuardianMessage.objects.create(
-            environment=request.environment, enrollment=enrollment, kind=v["kind"],
-            title=v["title"].strip(), body=v["body"].strip(), sent_by=request.user)
+        with transaction.atomic():
+            message = GuardianMessage.objects.create(
+                environment=request.environment, enrollment=enrollment, kind=v["kind"],
+                title=v["title"].strip(), body=v["body"].strip(), sent_by=request.user)
+            outbox.enqueue(PendingPush.Source.GUARDIAN_MESSAGE, [message.pk])  # to the guardian's phone
         # Whether the guardian can open the portal right now: the child must have activated their account.
         can_view = (enrollment.is_active
                     and Enrollment.objects.filter(pk=enrollment.pk).filter(guardian_visible_q()).exists())

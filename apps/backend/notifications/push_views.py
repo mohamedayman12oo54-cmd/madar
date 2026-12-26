@@ -7,6 +7,9 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from accounts.throttles import PushTestRateThrottle
+
+from . import webpush
 from .models import PushSubscription
 
 
@@ -61,3 +64,16 @@ class PushUnsubscribeView(APIView):
         if isinstance(endpoint, str):
             PushSubscription.objects.filter(user=request.user, endpoint=endpoint).delete()
         return Response({"subscribed": False})
+
+
+class PushTestView(APIView):
+    """Send a test notification to THIS device, if it belongs to the caller."""
+
+    permission_classes = [IsAuthenticated]
+    throttle_classes = [PushTestRateThrottle]
+
+    def post(self, request):
+        endpoint = request.data.get("endpoint") if isinstance(request.data, dict) else None
+        device = (PushSubscription.objects.filter(user=request.user, endpoint=endpoint).first()
+                  if isinstance(endpoint, str) else None)
+        return Response(webpush.send_test(device, "/"))

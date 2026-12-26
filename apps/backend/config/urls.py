@@ -50,6 +50,7 @@ urlpatterns = [
     path("api/v1/evaluation/", include("evaluation.urls")),
     path("api/v1/notifications/", include("notifications.urls")),
     path("api/v1/content/", include("content.urls")),
+    path("api/v1/curriculum/", include("curriculum.urls")),
     path("api/v1/ai/", include("ai.urls")),
     path("api/v1/knowledge/", include("knowledge.urls")),
     path("api/v1/parent/", include("parents.urls")),

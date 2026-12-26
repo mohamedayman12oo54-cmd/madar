@@ -81,3 +81,27 @@ class GuardianAlertSettings(models.Model):
     # Show the guardian where the child stands among classmates (by exam average). Off unless the teacher
     # wants it: a ranking is the teacher's call to publish, not the system's.
     show_rank = models.BooleanField(default=False)
+
+
+MAX_DEVICES_PER_CHILD = 5
+
+
+class GuardianPushSubscription(models.Model):
+    """One browser a guardian allowed notifications on, for ONE child. `parent_phone` is the number that was proven
+    when it was enabled: if the teacher changes the child's guardian number, this device stops receiving."""
+
+    enrollment = models.ForeignKey("academics.Enrollment", on_delete=models.CASCADE, related_name="guardian_devices")
+    parent_phone = models.CharField(max_length=20)
+    endpoint = models.CharField(max_length=700)
+    p256dh = models.CharField(max_length=200)
+    auth = models.CharField(max_length=100)
+    user_agent = models.CharField(max_length=200, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    last_success_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["enrollment", "endpoint"], name="unique_guardian_device")]
+
+    def info(self):
+        return {"endpoint": self.endpoint, "keys": {"p256dh": self.p256dh, "auth": self.auth}}

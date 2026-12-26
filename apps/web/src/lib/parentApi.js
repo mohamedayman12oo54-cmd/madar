@@ -121,6 +121,7 @@ export function normalizeOverview(x) {
     quizzes: { taken: 0, average_percent: null, recent: [], ...o.quizzes },
     trend: o.trend || [],
     rank: o.rank || null,
+    online: { enabled: false, results: [], ...o.online },
     messages: (o.messages || []).map((m) => ({ replies: [], can_reply: false, read_at: null, ...m })),
   };
 }
@@ -133,4 +134,7 @@ export const parentApi = {
   // A short answer to the teacher about one message (a few per message).
   reply: (token, id, body) => api.post(`/parent/messages/${id}/reply/`, { body }, withParent(token)),
   markRead: (token, id) => api.post(`/parent/messages/${id}/read/`, {}, withParent(token)),
+  joinSession: (token, id) => api.post(`/parent/sessions/${id}/join/`, {}, withParent(token)),
+  // The signed pass carried by a lesson reminder: no sign-in, one lesson, expires with it.
+  classPass: (pass) => api.post("/scheduling/class-pass/", { token: pass }),
 };

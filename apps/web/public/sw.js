@@ -83,7 +83,8 @@ self.addEventListener("fetch", (event) => {
  * The server (notifications/webpush.py) sends an ENCRYPTED payload to the browser's push service, which
  * wakes this worker even when no Madar tab is open. We only ever open same-origin paths from a payload.
  */
-const safePath = (u) => (typeof u === "string" && u.startsWith("/") && !u.startsWith("//") ? u : "/");
+// A browser reads "/\\host" like "//host", so both forms are refused.
+const safePath = (u) => (typeof u === "string" && /^\/(?![\/\\])/.test(u) ? u : "/");
 
 self.addEventListener("push", (event) => {
   let data = {};

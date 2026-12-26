@@ -21,6 +21,7 @@ import {
   Banknote,
   Bot,
   ArrowLeft,
+  Video,
 } from "lucide-react";
 import { Banner } from "../auth/ui.jsx";
 import logo from "../assets/madar-logo.png";
@@ -38,6 +39,9 @@ import { fmtMoney } from "../dashboard/common.jsx";
 import "../dashboard/dashboard.css"; // the shared chips live here
 import "../student/student.css";
 import ReplyBox from "./ReplyBox.jsx";
+import OnlineClasses from "../online/OnlineClasses.jsx";
+import EnableNotifications from "../online/EnableNotifications.jsx";
+import { guardianPush } from "../lib/push.js";
 import TrendChart from "./TrendChart.jsx";
 import "./parent.css";
 import "./print.css";
@@ -114,7 +118,16 @@ export default function ParentPortal() {
     [nav]
   );
 
-  const out = () => {
+  // A guardian who turned notifications on stays attached, including a child added to the session since.
+  const childCount = session?.children?.length || 0;
+  useEffect(() => {
+    if (childCount) guardianPush.sync(session.children.map((c) => c.token));
+  }, [childCount]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const out = async () => {
+    // Signing out means this device stops receiving this family's reminders (bounded: never blocks leaving).
+    const tokens = session.children.map((c) => c.token);
+    await Promise.race([guardianPush.disable(tokens), new Promise((r) => setTimeout(r, 2500))]);
     clearParentSession();
     nav("/", { replace: true });
   };
@@ -178,6 +191,15 @@ export default function ParentPortal() {
       </header>
 
       <main className="stu-body pp">
+        <EnableNotifications
+          reason="ليصلكم كل جديد عن أبنائكم حتى والتطبيق مغلق: رسائل المعلّم والغياب والامتحانات وتذكير الحصص."
+          api={{
+            serverEnabled: () => guardianPush.serverEnabled(tokenRef.current),
+            isOn: () => guardianPush.isOn(),
+            enable: () => guardianPush.enable(session.children.map((c) => c.token)),
+            test: () => guardianPush.test(tokenRef.current),
+          }}
+        />
         {err && <Banner tone="err">{err}</Banner>}
         {!d && !err && (
           <div className="pp-skel" aria-busy="true">
@@ -264,13 +286,21 @@ function Report({ d, session, active, fresh, onPickChild, onReplySent, tokenRef 
         </div>
       </section>
 
+      {d.online.enabled && (
+        <section className="on-section no-print" aria-label="الحصص الأونلاين">
+          <Panel title="الحصص الأونلاين" icon={<Video size={16} />}>
+            <OnlineClasses rows={d.online.results.slice(0, 4)} join={(id) => parentApi.joinSession(tokenRef.current, id)} />
+          </Panel>
+        </section>
+      )}
+
       <Link to="/parent/agent" className="ag-cta no-print" style={{ marginBlock: 14 }}>
         <span className="ag-cta-ic">
           <Bot size={22} />
         </span>
         <span>
           <strong>وكيل مدار الذكي</strong>
-          <span>اعرف ما لاحظه الوكيل عن {d.student.name}، وما الاختبارات التي جهّزها، ووافق على قراراته.</span>
+          <span>قيد التطوير حاليًا — اضغطوا لمعرفة المزيد ومشاهدة شكله المنتظر.</span>
         </span>
         <ArrowLeft size={18} className="ag-cta-go" />
       </Link>

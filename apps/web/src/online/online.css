@@ -1,0 +1,115 @@
+/* Online lessons + the notification invitation (student area and guardian portal). */
+.on-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.on-row,
+.on-push {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  background: var(--panel);
+}
+.on-row.is-now {
+  border-color: var(--ok);
+  background: var(--ok-bg);
+}
+.on-push {
+  margin-block-end: 14px;
+  border-color: var(--warn);
+  background: var(--warn-bg);
+  flex-wrap: wrap;
+}
+.on-push.is-on {
+  border-color: var(--ok);
+  background: var(--ok-bg);
+}
+.on-ic {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 38px;
+  height: 38px;
+  border-radius: 12px;
+  background: var(--fill);
+  color: var(--navy);
+}
+.on-main {
+  flex: 1 1 180px;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+.on-main strong {
+  color: var(--ink);
+}
+.on-main span {
+  font-size: 0.82rem;
+  color: var(--muted);
+  line-height: 1.7;
+}
+.on-main .on-note {
+  color: var(--ink);
+  font-weight: 600;
+}
+.on-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.on-empty {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+.on-section {
+  margin-block-end: 18px;
+}
+.on-fieldset {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+.on-fieldset legend {
+  font-weight: 600;
+  font-size: 0.88rem;
+  margin-block-end: 6px;
+  color: var(--ink);
+}
+.on-times {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 12px;
+}
+.on-row a.mini-btn,
+.on-push a.mini-btn {
+  text-decoration: none;
+}
+/* one column even inside the wide dialog: these fields are read top to bottom */
+.modal-md .dash-form.on-form {
+  grid-template-columns: minmax(0, 1fr);
+}
+.on-fieldset .check-grid {
+  grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
+  max-height: none;
+  overflow: visible;
+}
+/* narrow phones: the button moves under the date instead of squeezing it */
+.on-row {
+  flex-wrap: wrap;
+}
+.on-row .mini-btn {
+  white-space: nowrap;
+  margin-inline-start: auto;
+}
+.pp .on-section {
+  margin-block: 14px 0;
+}

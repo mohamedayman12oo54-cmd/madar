@@ -120,6 +120,7 @@ INSTALLED_APPS = [
     "evaluation",
     "notifications",
     "content",
+    "curriculum",
     "ai",
     "knowledge",
     "parents",
@@ -407,6 +408,8 @@ REST_FRAMEWORK = {
         # support tickets raised / answered by teachers and students (control app)
         "support-write": "60/hour",
         "broadcast": "20/hour",
+        "class-pass": "600/hour",
+        "push-test": "10/hour",
         "guardian-message": "120/hour",
         "guardian-reply": "20/hour",
         "password-change": "10/hour",

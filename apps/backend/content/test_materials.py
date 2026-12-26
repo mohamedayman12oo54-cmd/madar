@@ -300,7 +300,7 @@ class StudentSectionsTests(_Base):
         self.pdf_item()
         s = self.make("summary", body="نص")
         self.publish(s)
-        video = self.make("video")
+        video = self.make("video", video_provider="youtube", video_ref="dQw4w9WgXcQ")
         self.publish(video)
         ids = [v["id"] for v in self.sc.get("/api/v1/student/videos/", **self.with_env(self.env_a.id)).json()["results"]]
         self.assertEqual(ids, [video.id])

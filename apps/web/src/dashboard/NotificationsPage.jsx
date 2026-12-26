@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { RefreshCw, Send } from "lucide-react";
 import { Field, TextInput, Btn, Banner, Modal } from "../auth/ui.jsx";
 import { notificationsApi } from "../lib/dashboardApi.js";
+import { groupLabel } from "../lib/meetingLink.js";
 import { ApiError } from "../lib/api.js";
 import { useGrades } from "./useGrades.js";
 import { useGroups } from "./useGroups.js";
@@ -205,6 +206,7 @@ export default function NotificationsPage() {
               <option value="new_exam">امتحان جديد</option>
               <option value="rating_published">نشر التقييم</option>
               <option value="broadcast">رسالة جماعية</option>
+              <option value="class_reminder">تذكير بحصة أونلاين</option>
             </select>
             <select
               className="inp"
@@ -229,7 +231,14 @@ export default function NotificationsPage() {
           <div className="list-rows">
             {listOf(data).map((n) => (
               <div key={n.id} className="list-row">
-                {n.exam ? (
+                {n.lesson ? (
+                  <div>
+                    <strong>{n.type_label}</strong> — {groupLabel(n.lesson.group)}: أُرسل إلى {n.lesson.recipient_count} طالب
+                    <div className="stat-sub">
+                      موعد الحصة {fmtDateTime(n.lesson.scheduled_at)} • أُرسل {fmtDateTime(n.created_at)}
+                    </div>
+                  </div>
+                ) : n.exam ? (
                   <div>
                     <strong>{n.type_label}</strong> — تم نشر الامتحان «{n.exam.title}» إلى{" "}
                     {videoAudience(n.exam)}

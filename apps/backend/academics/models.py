@@ -31,6 +31,7 @@ from django.utils import timezone
 
 from environments.models import current_academic_year
 from environments.tenancy import TenantOwnedModel
+from scheduling.meeting import validate_meeting_url
 
 
 class Grade(TenantOwnedModel):
@@ -58,6 +59,9 @@ class Group(TenantOwnedModel):
 
     grade = models.ForeignKey(Grade, on_delete=models.PROTECT, related_name="groups")
     name = models.CharField(max_length=100)
+    # Non-empty = this group studies ONLINE: every lesson of the group uses this link (a session may still carry its
+    # own), and members and their guardians are reminded an hour before. Never sent to anyone outside the group.
+    meeting_url = models.CharField(max_length=500, blank=True, validators=[validate_meeting_url])
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

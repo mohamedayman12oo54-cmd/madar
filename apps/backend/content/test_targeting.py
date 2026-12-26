@@ -51,6 +51,8 @@ class TargetingTests(_Base):
         self.assertEqual({e.pk for e in self.item.audience()}, {self.enr2.pk})
 
     def test_publish_notifies_only_the_group_and_logs_one_line(self):
+        # A video can only be published once there is something to watch.
+        ContentItem.objects.filter(pk=self.item.pk).update(video_provider="youtube", video_ref="dQw4w9WgXcQ")
         self.target([self.grade], [self.group])
         r = self.publish_via_api()
         self.assertEqual(r.status_code, 200, r.content)

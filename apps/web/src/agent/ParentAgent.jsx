@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link, Navigate, useNavigate } from "react-router-dom";
+import { Link, Navigate, useNavigate, useLocation } from "react-router-dom";
 import {
   ArrowRight,
   Ban,
@@ -23,6 +23,7 @@ import { clearParentSession, getParentSession, renewParentSession } from "../lib
 import { startKeepAlive } from "../lib/keepalive.js";
 import "../student/student.css";
 import "../parent/parent.css";
+import AgentComingSoon from "./AgentComingSoon.jsx";
 import {
   AGENT_CHILDREN,
   AUTONOMY_LEVELS,
@@ -344,9 +345,11 @@ function Switch({ label, text, on, onChange }) {
   );
 }
 
-/** The route /parent/agent: the guardian's shell (same look as the portal) around the view. */
+/** The routes /parent/agent (still being built) and /parent/agent/preview (how it will look, on sample data):
+ *  the guardian's shell, same look as the portal. */
 export default function ParentAgentPage() {
   const nav = useNavigate();
+  const preview = useLocation().pathname === "/parent/agent/preview";
   const [session, setSession] = useState(() => getParentSession());
 
   // Same rule as the portal: no timed sign-out while the tab is open.
@@ -386,7 +389,7 @@ export default function ParentAgentPage() {
         </div>
       </header>
       <main className="stu-body pp">
-        <ParentAgentView />
+        {preview ? <ParentAgentView /> : <AgentComingSoon audience="parent" />}
       </main>
     </div>
   );

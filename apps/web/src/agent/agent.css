@@ -1119,3 +1119,42 @@
     display: none;
   }
 }
+
+/* ---------- "still being built" ---------- */
+.ag-soon {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  max-width: 560px;
+  margin: 24px auto;
+  padding: 32px 22px;
+  text-align: center;
+  border: 1px solid var(--line);
+  border-radius: var(--r-xl);
+  background: var(--panel);
+}
+.ag-soon-ic {
+  display: grid;
+  place-items: center;
+  width: 62px;
+  height: 62px;
+  border-radius: 20px;
+  background: var(--warn-bg);
+  color: var(--warn);
+}
+.ag-soon h1 {
+  margin: 0;
+  font-size: 1.3rem;
+  color: var(--navy);
+}
+.ag-soon p {
+  margin: 0;
+  color: var(--muted);
+  line-height: 1.9;
+}
+.ag-soon .ag-soon-cta {
+  text-decoration: none;
+}
+.ag-soon p.ag-soon-note {
+  font-size: 0.8rem;
+}
