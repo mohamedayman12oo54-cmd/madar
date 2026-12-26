@@ -22,7 +22,7 @@ EX, QZ, AT, RE, VI = fx.EX, fx.QZ, fx.AT, fx.RE, fx.VI
 
 def stage2(snap, state="NEEDS_FOLLOW_UP"):
     """A REAL Stage 02 result produced by the Stage 02 service with a mocked provider."""
-    return StateRecommendationService(client=FakeClient(reply(output(state)))).recommend(snap, fx.empty_output(snap))
+    return StateRecommendationService(client=FakeClient(reply(output(state, snap=snap)))).recommend(snap, fx.empty_output(snap))
 
 
 def opt(ref, *, quiz=True, video=True, ind=(EX, QZ), topics=(), published=True, scope=fx.SCOPE):

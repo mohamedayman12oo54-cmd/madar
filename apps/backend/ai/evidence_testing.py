@@ -5,11 +5,16 @@ as accounts/testing.py and environments/tenancy_testing.py): production code mus
 """
 import json
 from datetime import datetime, timedelta, timezone
+from decimal import Decimal
 
 from .evidence_analysis_contract import REQUIRED_STATUS
-from .evidence_policy import DEFAULT_POLICY, Eligibility, Indicator, TimeWindow, anchored_period
+from .evidence_policy import (
+    DEFAULT_POLICY, INDICATOR_CATEGORY, ConflictStatus, Eligibility, Indicator, PerformanceLevel, Persistence, Sufficiency,
+    TimeWindow, Trend, anchored_period,
+)
 from .evidence_snapshot import (
-    AuthorizedContext, EvidenceScope, HistoricalInput, IndicatorInput, ObservationPeriod, PersistenceInput,
+    KIND_INDICATOR, KIND_PERSISTENCE, KIND_TOPIC, KIND_TREND, AuthorizedContext, EvidenceScope, HistoricalInput,
+    IndicatorInput, ObservationPeriod, PersistenceInput,
     PersistencePeriodInput, TopicInput, build_evidence_snapshot,
 )
 
@@ -268,3 +273,201 @@ SCENARIOS["prompt_injection"] = prompt_injection
 
 def as_json(obj):
     return json.dumps(obj, ensure_ascii=False)
+
+
+# ---------------------------------------------------- grounded reference outputs (Stage 05-A hardening) ---
+# Deterministic, evidence-grounded reference answers derived ONLY from the snapshot's own evidence index: every finding,
+# factor and limitation cites the item that supports it, and every number in the text is that item's own value. They
+# are reference fixtures for mocked evaluation and contract tests, not model output, and they claim nothing the backend
+# classification does not already state. The minimal builders above (`empty_output`, ...) are kept unchanged for
+# contract-boundary tests.
+
+AR_NAME = {EX: "الاختبارات الرسمية", QZ: "الاختبارات القصيرة", AT: "الحضور", RE: "التسميع", VI: "إكمال مقاطع الفيديو"}
+_IMPROVING = (Trend.IMPROVING, Trend.SIGNIFICANTLY_IMPROVING)
+_DECLINING = (Trend.DECLINING, Trend.SIGNIFICANTLY_DECLINING)
+_LIMIT_TYPE = {Eligibility.MISSING: "MISSING_DATA", Eligibility.LIMITED: "LIMITED_EVIDENCE",
+               Eligibility.STALE: "STALE_DATA", Eligibility.INVALID: "INVALID_DATA"}
+_LIMIT_TEXT = {
+    "MISSING_DATA": "لا تتوفر سجلات لهذه المؤشرات في فترة الملاحظة.",
+    "LIMITED_EVIDENCE": "عدد السجلات المتاحة لهذه المؤشرات أقل من الحد الأدنى المطلوب.",
+    "STALE_DATA": "سجلات هذه المؤشرات قديمة ولا تعكس فترة الملاحظة الحالية.",
+    "INVALID_DATA": "قيم هذه المؤشرات غير صالحة ولم تُستخدم في التحليل.",
+    "MISSING_HISTORY": "لا تتوفر مقارنة تاريخية أو تقييم للاستمرارية لهذه المؤشرات.",
+    "MISSING_TOPIC_EVIDENCE": "لا تتوفر أدلة على مستوى الموضوعات الدراسية.",
+    "UNRESOLVED_CONFLICT": "يوجد تباين أكاديمي لم يُحسم بسياق موثق.",
+    "INSUFFICIENT_EVIDENCE": "الأدلة المتاحة إجمالًا لا تكفي لتحليل كامل.",
+}
+
+
+def _num(value):
+    value = Decimal(str(value))
+    return str(value.quantize(Decimal(1))) if value == value.to_integral() else str(value.normalize())
+
+
+def _items(snap, kind):
+    return [e for e in snap.evidence_index().values() if e.kind == kind]
+
+
+def grounded_analysis(snap):
+    """A VALID, case-specific Stage 01 output: strengths / weaknesses from ELIGIBLE HIGH / LOW metrics, temporal patterns
+    from determined comparisons, persistence findings from verified classifications, the detected academic conflict,
+    verified topic findings, and every limitation the snapshot establishes."""
+    out = empty_output(snap)
+    counter = iter(range(1, 1000))
+
+    def fid():
+        return f"F{next(counter):03d}"
+
+    if snap.sufficiency != Sufficiency.INSUFFICIENT:
+        for ev in _items(snap, KIND_INDICATOR):
+            if ev.eligibility != Eligibility.ELIGIBLE or ev.level not in (PerformanceLevel.HIGH, PerformanceLevel.LOW):
+                continue
+            name, value = AR_NAME[ev.indicator], _num(ev.metrics["VALUE_PERCENT"])
+            category = INDICATOR_CATEGORY[ev.indicator].value
+            if ev.level == PerformanceLevel.HIGH:
+                out["strengths"].append(finding(fid(), category, ev.evidence_id,
+                                                description=f"بلغت نسبة {name} {value}٪ في السجلات المتاحة، وهو مستوى مرتفع."))
+            else:
+                out["weaknesses"].append(finding(fid(), category, ev.evidence_id,
+                                                 description=f"بلغت نسبة {name} {value}٪ في السجلات المتاحة، وهو مستوى منخفض."))
+        for ev in _items(snap, KIND_TREND):
+            if ev.eligibility != Eligibility.ELIGIBLE or ev.trend in (None, Trend.UNKNOWN):
+                continue
+            name = AR_NAME[ev.indicator]
+            word = "تحسنا" if ev.trend in _IMPROVING else "تراجعا" if ev.trend in _DECLINING else "استقرارا"
+            out["detected_patterns"].append(finding(fid(), "TEMPORAL_CHANGE", ev.evidence_id,
+                                                    description=f"تظهر المقارنة مع الفترة السابقة {word} في {name}."))
+        for ev in _items(snap, KIND_PERSISTENCE):
+            if ev.eligibility not in (Eligibility.ELIGIBLE, Eligibility.LIMITED):
+                continue
+            name = AR_NAME[ev.indicator]
+            if Persistence.PERSISTENT in ev.persistence_set:
+                out["weaknesses"].append(finding(fid(), "PROBLEM_PERSISTENCE", ev.evidence_id,
+                                                 description=f"ظهرت المشكلة في {name} بشكل مستمر عبر فترات المتابعة."))
+            elif Persistence.RECURRING in ev.persistence_set:
+                out["weaknesses"].append(finding(fid(), "PROBLEM_PERSISTENCE", ev.evidence_id,
+                                                 description=f"ظهرت المشكلة في {name} بشكل متكرر عبر فترات المتابعة."))
+            if Persistence.RESOLVING in ev.persistence_set:
+                out["strengths"].append(finding(fid(), "PROBLEM_PERSISTENCE", ev.evidence_id,
+                                                description=f"تشير الفترات المتتالية إلى تحسن المشكلة في {name}."))
+        if snap.conflict.status == ConflictStatus.DETECTED and len(snap.conflict.evidence_ids) >= 2:
+            index = snap.evidence_index()
+            names = [AR_NAME[index[r].indicator] for r in snap.conflict.evidence_ids if index[r].indicator]
+            out["conflicting_indicators"].append(conflict(
+                fid(), *snap.conflict.evidence_ids, description=f"تختلف نتائج {names[0]} عن نتائج {names[1]} في السجلات المتاحة."))
+        for ev in _items(snap, KIND_TOPIC):
+            if ev.eligibility == Eligibility.ELIGIBLE and ev.signal:
+                out["topic_level_findings"].append(topic_finding(
+                    fid(), ev.topic_ref, ev.signal, ev.evidence_id, description="تظهر أدلة هذا الموضوع نتيجة واضحة فيه."))
+    out["limitations"] = grounded_limitations(snap)
+    return out
+
+
+def grounded_limitations(snap):
+    out, by_eligibility = [], {}
+    for ind in snap.indicators:
+        if ind.eligibility in _LIMIT_TYPE:
+            by_eligibility.setdefault(_LIMIT_TYPE[ind.eligibility], []).append(ind.indicator)
+    for kind, indicators in by_eligibility.items():
+        out.append(limitation(kind, *indicators, description=_LIMIT_TEXT[kind]))
+    trends = {t.indicator: t for t in snap.trends}
+    pers = {p.indicator: p for p in snap.persistence}
+    no_history = [i for i in Indicator if trends[i].trend == Trend.UNKNOWN or pers[i].classification == Persistence.UNKNOWN]
+    if no_history:
+        out.append(limitation("MISSING_HISTORY", *no_history, description=_LIMIT_TEXT["MISSING_HISTORY"]))
+    if not any(t.eligibility == Eligibility.ELIGIBLE for t in snap.topics):
+        out.append(limitation("MISSING_TOPIC_EVIDENCE", description=_LIMIT_TEXT["MISSING_TOPIC_EVIDENCE"]))
+    if snap.conflict.status in (ConflictStatus.DETECTED, ConflictStatus.UNKNOWN, ConflictStatus.NOT_COMPARABLE):
+        out.append(limitation("UNRESOLVED_CONFLICT", description=_LIMIT_TEXT["UNRESOLVED_CONFLICT"]))
+    if snap.sufficiency in (Sufficiency.INSUFFICIENT, Sufficiency.LOW):
+        out.append(limitation("INSUFFICIENT_EVIDENCE", description=_LIMIT_TEXT["INSUFFICIENT_EVIDENCE"]))
+    return out
+
+
+_FACTOR_TEXT = {
+    "ACADEMIC_STRENGTH": "بلغت نسبة {name} {value}٪، وهي نقطة قوة أكاديمية.",
+    "ACADEMIC_WEAKNESS": "بلغت نسبة {name} {value}٪، وهي نقطة ضعف أكاديمية.",
+    "ENGAGEMENT_STRENGTH": "بلغت نسبة {name} {value}٪، وهي نقطة قوة في المشاركة.",
+    "ENGAGEMENT_CONCERN": "بلغت نسبة {name} {value}٪، وهو جانب يستحق الانتباه في المشاركة.",
+    "POSITIVE_TREND": "تظهر المقارنة مع الفترة السابقة تحسنا في {name}.",
+    "NEGATIVE_TREND": "تظهر المقارنة مع الفترة السابقة تراجعا في {name}.",
+    "PERSISTENT_PROBLEM": "ظهرت المشكلة في {name} بشكل مستمر عبر فترات المتابعة.",
+    "RESOLVING_PROBLEM": "تشير الفترات المتتالية إلى تحسن المشكلة في {name}.",
+    "EVIDENCE_CONFLICT": "تختلف نتائج {name} عن نتائج {other} في السجلات المتاحة.",
+}
+_ACADEMIC = (EX, QZ)
+
+
+def _factor_candidates(snap):
+    """(factor_type, evidence refs, indicator, other indicator) for every factor the snapshot's evidence supports."""
+    out = []
+    for ev in _items(snap, KIND_INDICATOR):
+        if ev.eligibility != Eligibility.ELIGIBLE or ev.level not in (PerformanceLevel.HIGH, PerformanceLevel.LOW):
+            continue
+        academic = ev.indicator in _ACADEMIC
+        kind = ({True: "ACADEMIC_STRENGTH", False: "ENGAGEMENT_STRENGTH"} if ev.level == PerformanceLevel.HIGH
+                else {True: "ACADEMIC_WEAKNESS", False: "ENGAGEMENT_CONCERN"})[academic]
+        out.append((kind, (ev.evidence_id,), ev.indicator, None))
+    for ev in _items(snap, KIND_TREND):
+        if ev.eligibility == Eligibility.ELIGIBLE and ev.trend in (*_IMPROVING, *_DECLINING):
+            out.append(("POSITIVE_TREND" if ev.trend in _IMPROVING else "NEGATIVE_TREND", (ev.evidence_id,), ev.indicator, None))
+    for ev in _items(snap, KIND_PERSISTENCE):
+        if ev.eligibility != Eligibility.ELIGIBLE:
+            continue
+        if Persistence.PERSISTENT in ev.persistence_set:
+            out.append(("PERSISTENT_PROBLEM", (ev.evidence_id,), ev.indicator, None))
+        if Persistence.RESOLVING in ev.persistence_set:
+            out.append(("RESOLVING_PROBLEM", (ev.evidence_id,), ev.indicator, None))
+    if snap.conflict.status == ConflictStatus.DETECTED and len(snap.conflict.evidence_ids) >= 2:
+        index = snap.evidence_index()
+        a, b = (index[r].indicator for r in snap.conflict.evidence_ids[:2])
+        out.append(("EVIDENCE_CONFLICT", tuple(snap.conflict.evidence_ids), a, b))
+    return out
+
+
+_FACTOR_FINDING = {"ACADEMIC_STRENGTH": "strengths", "ACADEMIC_WEAKNESS": "weaknesses", "ENGAGEMENT_STRENGTH": "strengths",
+                   "ENGAGEMENT_CONCERN": "weaknesses", "POSITIVE_TREND": "detected_patterns",
+                   "NEGATIVE_TREND": "detected_patterns", "PERSISTENT_PROBLEM": "weaknesses",
+                   "RESOLVING_PROBLEM": "strengths", "EVIDENCE_CONFLICT": "conflicting_indicators"}
+
+
+def grounded_factors(snap, analysis=None):
+    """Stage 02 recommendation factors, each citing the evidence that supports it and (when `analysis` is the matching
+    grounded Stage 01 output) the Stage 01 finding built from the same evidence."""
+    index = snap.evidence_index()
+    factors = []
+    for kind, refs, indicator, other in _factor_candidates(snap):
+        value = index[refs[0]].metrics.get("VALUE_PERCENT")
+        text = _FACTOR_TEXT[kind].format(name=AR_NAME.get(indicator, ""), other=AR_NAME.get(other, ""),
+                                         value=_num(value) if value is not None else "")
+        findings = []
+        if analysis:
+            findings = [f["finding_id"] for f in analysis.get(_FACTOR_FINDING[kind], ())
+                        if tuple(f["evidence_refs"]) == tuple(refs)]
+        factors.append({"factor_type": kind, "description": text, "evidence_refs": list(refs), "finding_refs": findings})
+    return factors
+
+
+_STATE_SUMMARY = {
+    "GOOD": "تعكس الأدلة المتاحة وضعا تعليميا جيدا بوجه عام.",
+    "NEEDS_FOLLOW_UP": "تشير الأدلة المتاحة إلى جوانب تعليمية تستحق متابعة المعلم.",
+    "AT_RISK": "تشير الأدلة المتاحة إلى مسار خطر أكاديمي تحقق منه النظام.",
+}
+_LIMIT_CODE_TEXT = {
+    "MISSING_DATA": "بعض المؤشرات غير متاحة في فترة الملاحظة.",
+    "MISSING_HISTORY": "لا تتوفر مقارنة تاريخية لبعض المؤشرات.",
+    "MISSING_TOPIC_EVIDENCE": "لا تتوفر أدلة على مستوى الموضوعات الدراسية.",
+}
+
+
+def grounded_state_output(snap, state, analysis=None):
+    """A VALID, case-specific Stage 02 model output for `state` (which the caller must take from the allowed candidates)."""
+    factors = grounded_factors(snap, analysis)
+    names = list(dict.fromkeys(AR_NAME[index_item.indicator] for index_item in snap.evidence_index().values()
+                               if index_item.evidence_id in {r for f in factors for r in f["evidence_refs"]}
+                               and index_item.indicator is not None))
+    basis = "، ".join(names[:4]) if names else "المؤشرات المتاحة"
+    limitations = list(dict.fromkeys(_LIMIT_CODE_TEXT[lim.code] for lim in snap.limitations if lim.code in _LIMIT_CODE_TEXT))
+    return {"recommendation_status": "COMPLETED", "recommended_state": state, "summary": _STATE_SUMMARY[state],
+            "justification": f"تستند التوصية إلى سجلات {basis} المتاحة، ويبقى القرار النهائي للمعلم.",
+            "recommendation_factors": factors, "limitations": limitations}

@@ -22,12 +22,13 @@ attempts and (capped) validation errors go to `EvidenceAnalysisError.metadata` f
 import logging
 from dataclasses import dataclass, field
 
-from .evidence_analysis_contract import SCHEMA_VERSION, parse_evidence_analysis
+from .evidence_analysis_contract import OUTPUT_JSON_SCHEMA, SCHEMA_VERSION, parse_evidence_analysis
 from .evidence_analysis_prompt import (
     PROMPT_ID, PROMPT_VERSION, RUNTIME_TEMPLATE_VERSION, PromptConstructionError, build_evidence_analysis_prompt,
 )
 from .evidence_snapshot import EvidenceSnapshot
-from .llm import LLMError, LLMRequest, get_llm_client
+from .agent_llm import get_agent_llm_client
+from .llm import LLMError, LLMRequest
 from .providers import AIProviderError
 
 log = logging.getLogger(__name__)
@@ -79,7 +80,7 @@ class EvidenceAnalysisService:
             "evidence_snapshot_id": snapshot.snapshot_id, "evidence_sufficiency": snapshot.sufficiency.value,
         }
         try:
-            client = self._client or get_llm_client()
+            client = self._client or get_agent_llm_client()
         except LLMError as exc:
             log.error("evidence analysis: LLM client unavailable (%s)", exc.category)
             raise EvidenceAnalysisError(exc.category, meta) from exc
@@ -92,6 +93,7 @@ class EvidenceAnalysisService:
         try:
             response = client.complete(LLMRequest(
                 prompt=prompt.user, system=prompt.system, json_output=True,
+                response_schema=OUTPUT_JSON_SCHEMA, response_schema_name="madar_stage01_evidence_analysis",
                 max_output_tokens=self.max_output_tokens, temperature=self.temperature))
         except LLMError as exc:
             # Transient errors were already retried (bounded) inside the client; whatever survives is final here.

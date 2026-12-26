@@ -248,7 +248,7 @@ class LayerSeparation(SimpleTestCase):
 
     def test_versions(self):
         self.assertEqual(self.prompt.version, f"MADAR-SR-EA-001@1.0.0+{RUNTIME_TEMPLATE_VERSION}")
-        self.assertEqual(RUNTIME_TEMPLATE_VERSION, "evidence-analysis-runtime-2.1.0")
+        self.assertEqual(RUNTIME_TEMPLATE_VERSION, "evidence-analysis-runtime-2.2.0")   # Stage 05-B: compact JSON + rules 14-16
 
 
 class PromptInjectionInRuntimeData(SimpleTestCase):
@@ -330,7 +330,7 @@ class PolicyV120InTheRuntimeLayer(SimpleTestCase):
         self.assertEqual(policy, DEFAULT_POLICY.to_policy_json())
 
     def test_the_static_prompt_version_is_unchanged_while_the_runtime_template_version_moved(self):
-        self.assertEqual((self.prompt.prompt_version, self.prompt.runtime_template_version), ("1.0.0", "evidence-analysis-runtime-2.1.0"))
+        self.assertEqual((self.prompt.prompt_version, self.prompt.runtime_template_version), ("1.0.0", "evidence-analysis-runtime-2.2.0"))
 
     def test_the_runtime_rules_state_the_new_behaviour(self):
         rules = RUNTIME_RULES

@@ -112,6 +112,21 @@ class LLMBadRequestError(LLMError):
     category = "bad_request"
 
 
+class LLMModelNotFoundError(LLMBadRequestError):
+    """The configured model id is unknown to the provider (or not available to this key)."""
+    category = "invalid_model"
+
+
+class LLMUnsupportedParameterError(LLMBadRequestError):
+    """The provider/model rejected a request parameter or a structured-output mode. Never downgraded silently."""
+    category = "unsupported_parameter"
+
+
+class LLMQuotaError(LLMError):
+    """Account quota / credit exhausted. Unlike a rate limit, waiting a few seconds does not help: never retried."""
+    category = "quota"
+
+
 class LLMBlockedError(LLMError):
     """The provider refused or stopped generation (safety filters etc.)."""
     category = "blocked"
@@ -137,6 +152,10 @@ class LLMRequest:
     # Optional media sent with the prompt, as (mime_type, raw bytes) pairs (e.g. an audio clip to transcribe).
     # Never logged; the adapter encodes it however the provider wants.
     media: tuple = ()
+    # Optional authoritative JSON Schema of the expected output. Adapters that support provider-side structured output
+    # may send it; adapters that do not (e.g. the Gemini adapter) ignore it. It NEVER replaces backend validation.
+    response_schema: dict | None = None
+    response_schema_name: str = ""
 
     def __post_init__(self):
         if not isinstance(self.prompt, str) or not self.prompt.strip():
@@ -171,6 +190,8 @@ class LLMResponse:
     usage: TokenUsage | None = None
     latency_ms: int = 0
     attempts: int = 1
+    # Non-sensitive provider metadata (response id, served model/route, ...). Never the key or the text.
+    provider_metadata: dict | None = None
 
 
 # ---------------------------------------------------------------- settings --

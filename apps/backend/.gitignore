@@ -13,3 +13,5 @@ media/
 .DS_Store
 private-media/
 node_modules/
+# Monitoring Agent evaluation reports (generated; synthetic data, never committed)
+var/agent-evaluation/

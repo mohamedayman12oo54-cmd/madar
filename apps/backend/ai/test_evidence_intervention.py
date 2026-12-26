@@ -85,7 +85,7 @@ class Pipeline(SimpleTestCase):
                 (fx.insufficient_samples(), ctx(opt("c1")), "LIMITED_EVIDENCE", "bypassed_bypass_limited_evidence"),
                 (fx.nothing_supplied(), ctx(), "LIMITED_EVIDENCE", "bypassed_bypass_limited_evidence")):
             state = "GOOD" if snap is calm else "NEEDS_FOLLOW_UP"
-            with mock.patch.object(evidence_intervention, "get_llm_client", side_effect=AssertionError("no provider")):
+            with mock.patch.object(evidence_intervention, "get_agent_llm_client", side_effect=AssertionError("no provider")):
                 outcome = InterventionPlanningService(clock=lambda: NOW).plan(
                     snap, fx.empty_output(snap), stage2(snap, state), state_ctx)
             result = outcome.result
@@ -119,7 +119,7 @@ class Pipeline(SimpleTestCase):
         for args in ((self.snap, self.s1, bad, self.context),
                      (self.snap, {**self.s1, "evidence_snapshot_id": "x"}, self.s2, self.context),
                      (self.snap, self.s1, self.s2, ctx(opt("c1", scope=fx.OTHER_SCOPE)))):
-            with mock.patch.object(evidence_intervention, "get_llm_client", side_effect=AssertionError("no provider")):
+            with mock.patch.object(evidence_intervention, "get_agent_llm_client", side_effect=AssertionError("no provider")):
                 with self.assertRaises(InterventionPlanningError) as caught:
                     InterventionPlanningService().plan(*args)
             self.assertEqual(caught.exception.category, "invalid_input")
@@ -151,7 +151,7 @@ class Pipeline(SimpleTestCase):
             self.assertEqual((self.s1, self.s2), before)                    # Stage 01/02 preserved on failure
 
     def test_provider_config_failure_has_no_call(self):
-        with mock.patch.object(evidence_intervention, "get_llm_client", side_effect=LLMConfigError("secret")):
+        with mock.patch.object(evidence_intervention, "get_agent_llm_client", side_effect=LLMConfigError("secret")):
             with self.assertRaises(InterventionPlanningError) as caught:
                 InterventionPlanningService().plan(self.snap, self.s1, self.s2, self.context)
         self.assertEqual(caught.exception.category, "config")
@@ -209,7 +209,7 @@ class PromptBoundaries(SimpleTestCase):
             "evidence_intervention_system_prompt.txt").read_bytes()).hexdigest(), PROMPT_SHA256)
         self.assertEqual((evidence_intervention_prompt.PROMPT_ID, evidence_intervention_prompt.PROMPT_VERSION,
                           evidence_intervention_prompt.RUNTIME_TEMPLATE_VERSION),
-                         ("MADAR-SR-IP-003", "1.0.0", "intervention-planning-runtime/1.0.0"))
+                         ("MADAR-SR-IP-003", "1.0.0", "intervention-planning-runtime/1.1.0"))
         self.assertIn("planning engine, not an execution or authorization engine", SYSTEM_PROMPT)
         self.assertIn("Never generate quiz questions, answer options, or answer keys.", SYSTEM_PROMPT)
 

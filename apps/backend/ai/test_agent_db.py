@@ -69,7 +69,7 @@ class AgentBase(TenantTestCase):
     def scripted(self, snap):
         e = ref(snap, fx.EX)
         three = reply(plan(plan_item("TARGETED_QUIZ", [e], [f"content.{self.item.id}"]), plan_item("TEACHER_REVIEW", [e], [])))
-        return ScriptedClient(reply(valid_for(snap)), reply(state_output("NEEDS_FOLLOW_UP")), three)
+        return ScriptedClient(reply(valid_for(snap)), reply(state_output("NEEDS_FOLLOW_UP", snap=snap)), three)
 
     def run_pipeline(self, run=None, client=None):
         """Run the worker entry for `run` on a fixture snapshot / catalog (the collectors are tested separately)."""

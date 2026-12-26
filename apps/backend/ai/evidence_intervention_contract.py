@@ -10,8 +10,8 @@ from dataclasses import dataclass, field
 
 from .evidence_analysis_contract import (
     FINDING_CATEGORIES, MIN_ARABIC_SHARE, _DECLINE, _IMPROVE, _PERSISTENT_WORDS, _RECURRING_WORDS, _STABLE,
-    _no_duplicate_keys, _reject_constant, _strip_format_chars, _words, check_schema_supported, numbers_in_text,
-    validate_against_schema,
+    _no_duplicate_keys, _reject_constant, _strip_format_chars, check_schema_supported, numbers_in_text,
+    temporal_claim_words, validate_against_schema,
 )
 from .evidence_intervention_policy import (
     CONTENT_TYPES, DEFAULT_INTERVENTION_POLICY, LIMITED_SCOPE, PRIORITY_ORDER, InterventionInputError, InterventionType,
@@ -105,7 +105,7 @@ def _check_text(text, label, snapshot, cited, errors, *, topic_allowed=True, ref
                 for k in ("VALUE_PERCENT",) if k in a.metrics and k in b.metrics}
     if any(n not in allowed for n in numbers_in_text(plain)):
         errors.append(label + ": UNSUPPORTED_NUMBER_HEURISTIC")
-    words = _words(plain)
+    words = temporal_claim_words(plain)
     trends = {e.trend for e in cited if e.kind == KIND_TREND and e.trend != Trend.UNKNOWN}
     persistence = set().union(*(e.persistence_set for e in cited if e.kind == KIND_PERSISTENCE))
     if words & _IMPROVE and not (trends & POSITIVE or Persistence.RESOLVING in persistence):

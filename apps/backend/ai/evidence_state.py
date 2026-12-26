@@ -8,13 +8,14 @@ from dataclasses import dataclass, field
 
 from .evidence_analysis_prompt import PromptConstructionError
 from .evidence_state_contract import (
-    ENVELOPE_VERSION, SCHEMA_VERSION, parse_state_recommendation, validate_stage_one,
+    ENVELOPE_VERSION, OUTPUT_JSON_SCHEMA, SCHEMA_VERSION, parse_state_recommendation, validate_stage_one,
 )
 from .evidence_state_policy import (
     STATE_POLICY_VERSION, StateInputError, classify_candidates, recommendation_transition, resolve_history,
 )
 from .evidence_state_prompt import PROMPT_ID, PROMPT_VERSION, RUNTIME_TEMPLATE_VERSION, build_state_recommendation_prompt
-from .llm import LLMError, LLMRequest, get_llm_client
+from .agent_llm import get_agent_llm_client
+from .llm import LLMError, LLMRequest
 from .providers import AIProviderError
 
 log = logging.getLogger(__name__)
@@ -86,8 +87,9 @@ class StateRecommendationService:
         except (StateInputError, PromptConstructionError):
             raise StateRecommendationError("prompt_construction", meta) from None
         try:
-            client = self._client if self._client is not None else get_llm_client()
+            client = self._client if self._client is not None else get_agent_llm_client()
             request = LLMRequest(prompt=prompt.user, system=prompt.system, json_output=True,
+                                 response_schema=OUTPUT_JSON_SCHEMA, response_schema_name="madar_stage02_state_recommendation",
                                  max_output_tokens=self.max_output_tokens, temperature=self.temperature)
             meta["provider_called"] = True
             response = client.complete(request)

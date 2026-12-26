@@ -63,7 +63,7 @@ class Pipeline(SimpleTestCase):
     def test_insufficient_and_low_bypass_even_client_construction(self):
         for build in (fx.missing_academic, fx.insufficient_samples, fx.one_academic_only, fx.nothing_supplied):
             snap = build()
-            with mock.patch.object(evidence_state, "get_llm_client", side_effect=AssertionError("no provider")):
+            with mock.patch.object(evidence_state, "get_agent_llm_client", side_effect=AssertionError("no provider")):
                 result = StateRecommendationService().recommend(snap, fx.empty_output(snap))
             self.assertEqual(result.result["recommendation_status"], "INSUFFICIENT_EVIDENCE")
             self.assertIsNone(result.result["recommended_state"])
@@ -81,7 +81,7 @@ class Pipeline(SimpleTestCase):
 
     def test_invalid_stage_one_rejected_before_client_lookup(self):
         bad = {**self.analysis.result, "evidence_snapshot_id": "another"}
-        with mock.patch.object(evidence_state, "get_llm_client", side_effect=AssertionError("no provider")):
+        with mock.patch.object(evidence_state, "get_agent_llm_client", side_effect=AssertionError("no provider")):
             with self.assertRaises(StateRecommendationError) as caught:
                 StateRecommendationService().recommend(self.snap, bad)
         self.assertEqual(caught.exception.category, "invalid_input")
@@ -107,7 +107,7 @@ class Pipeline(SimpleTestCase):
             self.assertEqual(self.analysis, before)
 
     def test_provider_config_failure_has_no_call(self):
-        with mock.patch.object(evidence_state, "get_llm_client", side_effect=LLMConfigError("secret")):
+        with mock.patch.object(evidence_state, "get_agent_llm_client", side_effect=LLMConfigError("secret")):
             with self.assertRaises(StateRecommendationError) as caught:
                 StateRecommendationService().recommend(self.snap, self.analysis)
         self.assertFalse(caught.exception.metadata["provider_called"])
@@ -128,7 +128,7 @@ class Pipeline(SimpleTestCase):
         for name, build in fx.SCENARIOS.items():
             with self.subTest(name=name):
                 snap = build()
-                client = FakeClient(reply(output()))
+                client = FakeClient(reply(output(snap=snap)))
                 outcome = StateRecommendationService(client=client).recommend(snap, fx.empty_output(snap))
                 if outcome.result["recommendation_status"] == "COMPLETED":
                     self.assertEqual(len(client.requests), 1)
@@ -148,7 +148,7 @@ class Prompt(SimpleTestCase):
         snap = fx.moderate_academic()
         prompt = build_state_recommendation_prompt(snap, fx.empty_output(snap))
         self.assertIn(safe_json(OUTPUT_JSON_SCHEMA), prompt.system)
-        self.assertIn('"state_policy_version": "1.0.0"', prompt.system)
+        self.assertIn('"state_policy_version":"1.0.0"', prompt.system)                # compact serialization (05-B)
         self.assertIn('"allowed_state_candidates"', prompt.system)
         self.assertNotIn("رياضيات", prompt.system)
         self.assertIn("رياضيات", prompt.user)
@@ -185,7 +185,7 @@ class Prompt(SimpleTestCase):
         prompt = build_state_recommendation_prompt(snap, fx.empty_output(snap), HistoricalContext(previous=bad))
         self.assertNotIn("private-source", prompt.user)
         self.assertNotIn(fx.OTHER_SCOPE.enrollment_ref, prompt.user)
-        self.assertIn('"previous_recommendation": null', prompt.user)
+        self.assertIn('"previous_recommendation":null', prompt.user)
 
 
 class IsolationAndCompatibility(SimpleTestCase):
