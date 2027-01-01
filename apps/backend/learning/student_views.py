@@ -1,4 +1,5 @@
 """Student side of exams. The student is ALWAYS derived from the token + environment, never from a body."""
+from django.http import Http404
 from django.shortcuts import get_object_or_404
 from rest_framework import serializers
 from rest_framework.response import Response
@@ -9,7 +10,7 @@ from accounts.throttles import ExamAnswerRateThrottle, ExamEventRateThrottle
 from environments.tenancy import IsEnvironmentMember
 from studentarea.views import my_enrollment
 
-from . import services
+from . import images, services
 from .models import Attempt, AttemptGrant, Exam
 
 STUDENT = [IsStudent, IsEnvironmentMember.for_role("student")]
@@ -153,6 +154,30 @@ class ExamSubmitView(_Base):
         return _json(_attempt_state(a))
 
 
+class ExamQuestionImageView(_Base):
+    """A question's picture, only while the student may see that question: during the sitting (same forward-only
+    rule as the question itself), or in the answer review after it."""
+
+    def get(self, request, pk, question_id):
+        enrollment, exam = self.exam_for(request, pk)
+        a = self.attempt_for(enrollment, exam)
+        if a is None or question_id not in a.question_order:
+            raise Http404
+        if a.finished:
+            retake_waiting = AttemptGrant.objects.filter(
+                exam=exam, enrollment=enrollment, used_by__isnull=True).exists()
+            if not exam.reveal_answers or retake_waiting:
+                raise Http404
+        else:
+            index = a.question_order.index(question_id)
+            if (not exam.allow_back and index != a.current_index) or index > a.current_index:
+                raise Http404
+        question = get_object_or_404(exam.questions.select_related("image"), pk=question_id)
+        if question.image is None:
+            raise Http404
+        return images.serve(question.image)
+
+
 class ExamResultView(_Base):
     """Score only, unless the teacher chose to reveal the answers — and then only after the attempt is over
     and only when the student has no further sitting waiting (otherwise the key would leak into the retake).
@@ -173,7 +198,7 @@ class ExamResultView(_Base):
         if exam.reveal_answers and not can_retake:
             given = {x.question_id: x.choice_id for x in a.answers.all()}
             out["review"] = [
-                {"text": q.text, "choices": [{"text": c.text, "is_correct": c.is_correct,
+                {"question_id": q.pk, "has_image": q.image_id is not None, "text": q.text, "choices": [{"text": c.text, "is_correct": c.is_correct,
                                               "chosen": given.get(q.pk) == c.pk} for c in q.choices.all()]}
                 for q in exam.questions.prefetch_related("choices")
             ]

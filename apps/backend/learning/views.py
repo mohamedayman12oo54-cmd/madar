@@ -1,8 +1,13 @@
 """Teacher side of exams: build, publish, and read results."""
+from datetime import timedelta
+
+from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
+from django.http import HttpResponse
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import serializers, status
+from rest_framework.parsers import MultiPartParser
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -12,11 +17,14 @@ from environments.tenancy import IsEnvironmentMember
 from notifications.models import Notification
 from notifications.services import notify_enrollment, notify_many
 
-from . import services
-from .models import Attempt, AttemptGrant, Exam
+from . import images, services, xlsx
+from .models import Attempt, AttemptGrant, Exam, ExamImage
 from .serializers import ExamWriteSerializer, exam_read
+from .throttles import ExamImageUploadThrottle, ExamToolsThrottle
 
 IS_ENV_OWNER = [IsTeacher, IsEnvironmentMember.for_role("owner")]
+REMINDER_TITLE = "تذكير: امتحان لم تبدأه"
+REMIND_EVERY = timedelta(hours=6)
 _PREFETCH = ("target_grades", "target_groups", "target_enrollments")
 
 
@@ -59,7 +67,11 @@ class ExamDetailView(APIView):
         return Response(exam_read(exam))
 
     def delete(self, request, pk):
-        get_object_or_404(_exams(request), pk=pk).delete()
+        exam = get_object_or_404(_exams(request), pk=pk)
+        pictures = set(exam.questions.filter(image__isnull=False).values_list("image_id", flat=True))
+        exam.delete()
+        if pictures:
+            images.purge_orphans(request.environment, ids=pictures)  # a copied exam may still use them
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 
@@ -90,23 +102,28 @@ class ExamResultsView(APIView):
     permission_classes = IS_ENV_OWNER
 
     def get(self, request, pk):
-        exam = get_object_or_404(_exams(request), pk=pk)
-        attempts = {}
-        for a in exam.attempts.select_related("enrollment__student").order_by("number"):
-            attempts.setdefault(a.enrollment_id, []).append(a)
-        for sittings in attempts.values():
-            sittings[-1] = services.expire_if_due(sittings[-1])
-        reopened = set(exam.grants.filter(used_by__isnull=True).values_list("enrollment_id", flat=True))
-        is_open = services.availability(exam) == "open"
-        rows = [_row(e, attempts.pop(e.pk, []), e.pk in reopened, is_open)
-                for e in exam.audience().select_related("student")]
-        for sittings in attempts.values():  # students no longer in the audience but who did sit it
-            rows.append(_row(sittings[0].enrollment, sittings, sittings[0].enrollment_id in reopened, is_open))
-        counted = [r for r in rows if r["status"] != "not_started" and r.get("percent") is not None]
-        finished = [r for r in rows if r["status"] == "finished"]
-        avg = round(sum(r["percent"] for r in counted) / len(counted), 1) if counted else None
-        return Response({"exam_id": exam.pk, "title": exam.title, "average_percent": avg,
-                         "finished": len(finished), "total": len(rows), "results": rows})
+        return Response(_results(get_object_or_404(_exams(request), pk=pk)))
+
+
+def _results(exam):
+    attempts = {}
+    for a in exam.attempts.select_related("enrollment__student").order_by("number"):
+        attempts.setdefault(a.enrollment_id, []).append(a)
+    for sittings in attempts.values():
+        sittings[-1] = services.expire_if_due(sittings[-1])
+    reopened = set(exam.grants.filter(used_by__isnull=True).values_list("enrollment_id", flat=True))
+    is_open = services.availability(exam) == "open"
+    rows = [_row(e, attempts.pop(e.pk, []), e.pk in reopened, is_open)
+            for e in exam.audience().select_related("student")]
+    for sittings in attempts.values():  # students no longer in the audience but who did sit it
+        rows.append(_row(sittings[0].enrollment, sittings, sittings[0].enrollment_id in reopened, is_open))
+    counted = [r for r in rows if r["status"] != "not_started" and r.get("percent") is not None]
+    finished = [r for r in rows if r["status"] == "finished"]
+    avg = round(sum(r["percent"] for r in counted) / len(counted), 1) if counted else None
+    return {"exam_id": exam.pk, "title": exam.title, "average_percent": avg,
+            "finished": len(finished), "total": len(rows), "results": rows,
+            "not_started": sum(1 for r in rows if r["status"] == "not_started"),
+            "is_open": is_open, "reminded_at": exam.reminded_at}
 
 
 class ExamReopenView(APIView):
@@ -165,3 +182,96 @@ def _row(enrollment, sittings, reopened, exam_is_open):
     else:
         row["violations"] = sittings[-1].violations
     return row
+
+
+class ExamDuplicateView(APIView):
+    permission_classes = IS_ENV_OWNER
+    throttle_classes = [ExamToolsThrottle]
+
+    def post(self, request, pk):
+        copy = services.duplicate(get_object_or_404(_exams(request), pk=pk))
+        return Response(exam_read(get_object_or_404(_exams(request), pk=copy.pk)), status=status.HTTP_201_CREATED)
+
+
+class ExamAnalysisView(APIView):
+    permission_classes = IS_ENV_OWNER
+
+    def get(self, request, pk):
+        return Response(services.question_analysis(get_object_or_404(_exams(request), pk=pk)))
+
+
+class ExamRemindView(APIView):
+    """Remind the students who have not started an exam that is open now (their guardians are told too)."""
+
+    permission_classes = IS_ENV_OWNER
+    throttle_classes = [ExamToolsThrottle]
+
+    def post(self, request, pk):
+        with transaction.atomic():
+            exam = get_object_or_404(Exam.objects.select_for_update().filter(environment=request.environment), pk=pk)
+            if services.availability(exam) != "open":
+                raise serializers.ValidationError({"detail": "التذكير متاح للامتحان المفتوح حاليًا فقط."})
+            now = timezone.now()
+            if exam.reminded_at and now - exam.reminded_at < REMIND_EVERY:
+                return Response({"detail": "أرسلت تذكيرًا منذ قليل. يمكنك التذكير مرة أخرى بعد 6 ساعات من آخر تذكير.",
+                                 "code": "reminded_recently"}, status=409)
+            waiting = list(exam.audience().exclude(
+                pk__in=Attempt.objects.filter(exam=exam).values("enrollment_id")))
+            if not waiting:
+                raise serializers.ValidationError({"detail": "كل الطلاب بدأوا الامتحان بالفعل."})
+            body = f"لم تبدأ امتحان: {exam.title}"
+            if exam.closes_at:
+                body += f" — يُغلق {timezone.localtime(exam.closes_at):%Y-%m-%d %H:%M}"
+            sent = notify_many(waiting, Notification.Type.NEW_EXAM, REMINDER_TITLE, body[:500], exam=exam)
+            exam.reminded_at = now
+            exam.save(update_fields=["reminded_at"])
+        return Response({"notified": len(sent), "reminded_at": now})
+
+
+_STATUS = {"not_started": "لم يبدأ", "in_progress": "يمتحن الآن", "finished": "سلّم"}
+
+
+class ExamExportView(APIView):
+    """The results and the question analysis as an Excel file."""
+
+    permission_classes = IS_ENV_OWNER
+    throttle_classes = [ExamToolsThrottle]
+
+    def get(self, request, pk):
+        exam = get_object_or_404(_exams(request), pk=pk)
+        students = [["الطالب", "رقم الموبايل", "الحالة", "الدرجة", "من", "النسبة %", "المحاولات", "المخالفات", "وقت التسليم"]]
+        for r in _results(exam)["results"]:
+            submitted = r.get("submitted_at")
+            students.append([
+                r["name"], r["phone"], _STATUS[r["status"]], r.get("score"), r.get("max_score"), r.get("percent"),
+                r["attempt_count"], r.get("violations", 0),
+                f"{timezone.localtime(submitted):%Y-%m-%d %H:%M}" if submitted else None,
+            ])
+        analysis = [["رقم السؤال", "السؤال", "الدرجة", "أجابوا صح", "لم يجيبوا", "نسبة الصح %"]]
+        analysis += [[q["number"], q["text"], q["points"], q["correct"], q["skipped"], q["correct_percent"]]
+                     for q in services.question_analysis(exam)["questions"]]
+        response = HttpResponse(xlsx.build([("الطلاب", students), ("الأسئلة", analysis)]),
+                                content_type=xlsx.CONTENT_TYPE)
+        response["Content-Disposition"] = f'attachment; filename="exam-{exam.pk}-results.xlsx"'
+        response["Cache-Control"] = "private, no-store"
+        return response
+
+
+class ExamImageUploadView(APIView):
+    permission_classes = IS_ENV_OWNER
+    parser_classes = [MultiPartParser]
+    throttle_classes = [ExamImageUploadThrottle]
+
+    def post(self, request):
+        try:
+            image = images.create(request.environment, request.FILES.get("file"))
+        except DjangoValidationError as exc:
+            raise serializers.ValidationError({"file": list(exc.messages)})
+        return Response({"id": image.pk}, status=status.HTTP_201_CREATED)
+
+
+class ExamImageView(APIView):
+    permission_classes = IS_ENV_OWNER
+
+    def get(self, request, image_id):
+        return images.serve(get_object_or_404(ExamImage.objects.filter(environment=request.environment), pk=image_id))

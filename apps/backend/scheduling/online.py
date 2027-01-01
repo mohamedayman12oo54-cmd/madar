@@ -7,13 +7,13 @@ guardians) only, checked when the link is asked for - never copied into a messag
 import datetime as dt
 
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import Count, Q
 from django.utils import timezone
 
-from academics.models import Group
+from academics.models import Enrollment, Group
 
 from .meeting import JOIN_OPENS_BEFORE, can_join, effective_meeting_url, ends_at_of, join_window
-from .models import CancelledSlot, Schedule, SessionInstance
+from .models import CancelledSlot, Schedule, SessionInstance, SessionJoin
 
 # A lesson that started this recently still gets created and announced (a server that was briefly down).
 LATE_GRACE = dt.timedelta(minutes=10)
@@ -109,3 +109,66 @@ def upcoming_rows(enrollment):
                          "opens_at": moment - JOIN_OPENS_BEFORE})
     rows.sort(key=lambda r: r["scheduled_at"])
     return {"enabled": bool(online or rows), "results": rows[:MAX_ROWS]}
+
+
+def teacher_hub(environment, now=None):
+    """Everything the teacher's online page shows, in one read: the groups' rooms (their fixed links and weekly
+    times) and the online lessons from today for a week. Only the owner of the environment is ever given this."""
+    now = now or timezone.now()
+    groups = list(Group.objects.filter(environment=environment).select_related("grade")
+                  .prefetch_related("schedules").order_by("grade_id", "name"))
+    materialize(now, [g.pk for g in groups])
+    members = dict(Enrollment.objects.filter(environment=environment, is_active=True, groups__isnull=False)
+                   .values_list("groups").annotate(n=Count("pk", distinct=True)))
+    rooms = [{
+        "group_id": g.pk, "name": g.name, "grade_id": g.grade_id, "grade": g.grade.name,
+        "meeting_url": g.meeting_url, "members": members.get(g.pk, 0),
+        "slots": [{"weekday": s.weekday, "start_time": s.start_time, "end_time": s.end_time,
+                   "has_own_link": bool(s.meeting_url)}
+                  for s in sorted(g.schedules.all(), key=lambda s: ((s.weekday - 5) % 7, s.start_time))],
+    } for g in groups]
+    by_id = {g.pk: g for g in groups}
+
+    today = timezone.localdate(now)
+    start = _moment(today, dt.time.min)
+    end = start + dt.timedelta(days=UPCOMING_DAYS)
+    sessions = list(SessionInstance.objects.filter(
+        _ONLINE, Q(scheduled_at__gte=start, scheduled_at__lt=end) | Q(status=SessionInstance.Status.OPEN),
+        environment=environment).select_related("group").order_by("scheduled_at"))
+    joins = {}
+    for join in SessionJoin.objects.filter(session__in=sessions).select_related("enrollment__student") \
+            .order_by("first_joined_at"):
+        joins.setdefault(join.session_id, []).append(join.enrollment.display_name)
+
+    def row(group, **values):
+        return {"group_id": group.pk, "group": group.name, "grade": group.grade.name,
+                "members": members.get(group.pk, 0), **values}
+
+    lessons = []
+    for s in sessions:
+        url = effective_meeting_url(s)
+        if not url:
+            continue
+        if s.status == SessionInstance.Status.CLOSED:
+            state = "done"
+        elif _is_over(s, now):
+            state = "passed"  # never opened, and its time has gone
+        elif s.status == SessionInstance.Status.OPEN:
+            state = "live"
+        else:
+            state = "soon" if can_join(s, now) else "upcoming"
+        lessons.append(row(by_id[s.group_id], id=s.pk, scheduled_at=s.scheduled_at, ends_at=s.ends_at,
+                           state=state, url=url, joined=joins.get(s.pk, [])))
+    for schedule in Schedule.objects.filter(_ONLINE, environment=environment).select_related("group"):
+        url = schedule.meeting_url or schedule.group.meeting_url
+        for offset in range(UPCOMING_DAYS):
+            day = today + dt.timedelta(days=offset)
+            if day.weekday() != schedule.weekday:
+                continue
+            moment = _moment(day, schedule.start_time)
+            if moment <= now or _taken(schedule.group_id, moment):
+                continue
+            lessons.append(row(by_id[schedule.group_id], id=None, scheduled_at=moment,
+                               ends_at=_ends(day, schedule), state="upcoming", url=url, joined=[]))
+    lessons.sort(key=lambda r: (r["scheduled_at"], r["group"]))
+    return {"now": now, "rooms": rooms, "lessons": lessons}

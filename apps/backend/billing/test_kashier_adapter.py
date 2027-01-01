@@ -280,7 +280,46 @@ class OutboundCallTests(SimpleTestCase):
             p.charge_saved_agreement(stub, "tok")
         with self.assertRaises(ProviderError):
             p.charge_saved_agreement(attempt_stub(), "")
-        self.assertEqual(rec.calls, [])
+        self.assertEqual([c[0] for c in rec.calls if c[0] != "GET"], [], "only the read-only card lookup")
+
+    def test_session_and_charge_carry_the_fields_the_api_reference_requires(self):
+        p, rec = self.provider(payload={"sessionUrl": "https://payments.kashier.io/s", "_id": "s", "status": "SUCCESS"})
+        p.create_recurring_setup_session(attempt_stub(), self.plan, "https://x/")
+        p.charge_saved_agreement(attempt_stub(), "tok")
+        session, charge = rec.calls[0][3], rec.calls[1][3]
+        self.assertEqual(session["order"], "chk_abc")
+        self.assertEqual(session["maxFailureAttempts"], 1)
+        self.assertRegex(charge["timestamp"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.000Z$")
+
+    @override_settings(KASHIER_CHARGE_INTERACTION_SOURCE="RECURRING")
+    def test_the_label_of_a_renewal_charge_is_configuration(self):
+        p, rec = self.provider(payload={"status": "SUCCESS"})
+        p.charge_saved_agreement(attempt_stub(), "tok")
+        self.assertEqual(rec.calls[0][3]["interactionSource"], "RECURRING")
+
+    def test_a_token_the_webhook_never_sent_is_read_from_kashier_before_charging(self):
+        saved = {"data": [
+            {"token": "someone-else", "agreementId": "agr-1", "customerReference": "madar-sub-70"},
+            {"token": "old-card", "agreementId": "agr-old", "customerReference": "madar-sub-7"},
+            {"token": "real-token", "agreementId": "agr-9", "customerReference": "madar-sub-7"},
+        ], "status": "SUCCESS"}
+        p, rec = self.provider(payload=saved)
+        p.charge_saved_agreement(attempt_stub(), "agr-9")  # the stand-in stored when no token arrived
+        (get, url, headers, *_), (post, _u, _h, body, _t) = rec.calls
+        self.assertEqual((get, post), ("GET", "POST"))
+        self.assertIn("/v3/payment/tokenization/tokens?", url)
+        self.assertEqual(headers, {"Authorization": "test-secret"})
+        self.assertEqual(body["paymentMethod"]["card"], {"agreement": {"id": "agr-9"}, "enable3DS": False,
+                                                          "cardToken": "real-token"})
+
+    def test_a_missing_agreement_id_is_read_from_kashier_too(self):
+        p, rec = self.provider(payload={"data": [
+            {"token": "real-token", "agreementId": "agr-new", "customerReference": "madar-sub-7"}], "status": "SUCCESS"})
+        stub = attempt_stub()
+        stub.subscription.active_agreement.kashier_agreement_id = None
+        p.charge_saved_agreement(stub, "TX-stand-in")
+        self.assertEqual(rec.calls[-1][3]["paymentMethod"]["card"]["agreement"], {"id": "agr-new"})
+        self.assertEqual(rec.calls[-1][3]["paymentMethod"]["card"]["cardToken"], "real-token")
 
     # ---- lookup
     def test_lookup_reads_pay_transactions_of_the_exact_order_only(self):

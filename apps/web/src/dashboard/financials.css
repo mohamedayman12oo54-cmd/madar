@@ -1,0 +1,43 @@
+/* Student payments: the month's total on top, then one clear action per student. */
+.fin-sum { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 24px; margin-block-end: 16px; padding: 22px 26px; border-radius: 24px; color: #fff; background: linear-gradient(135deg, #3a4262, #262c42); }
+.fin-ring { position: relative; width: 108px; height: 108px; }
+.fin-ring svg { width: 100%; height: 100%; transform: rotate(-90deg); }
+.fin-ring circle { fill: none; stroke-width: 11; }
+.fin-ring-bg { stroke: rgba(255, 255, 255, 0.16); }
+.fin-ring-fg { stroke: #7ee2a0; stroke-linecap: round; }
+.fin-ring b { position: absolute; inset: 0; display: grid; place-items: center; font-size: 1.35rem; }
+.fin-main { display: grid; gap: 2px; min-width: 0; }
+.fin-main strong { font-size: 2.2rem; line-height: 1.3; }
+.fin-k { color: rgba(255, 255, 255, 0.78); font-size: 0.86rem; }
+.fin-side { display: flex; gap: 12px; margin: 0; }
+.fin-side div { min-width: 130px; padding: 12px 16px; border-radius: 16px; background: rgba(255, 255, 255, 0.1); }
+.fin-side dt { color: rgba(255, 255, 255, 0.78); font-size: 0.8rem; }
+.fin-side dd { margin: 4px 0 0; font-weight: 700; font-size: 1.1rem; }
+.fin-tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; margin-block-end: 12px; padding: 5px; border-radius: 16px; background: var(--fill); }
+.fin-tabs button { min-height: 44px; border: 0; border-radius: 12px; background: none; color: var(--muted); font: inherit; font-weight: 600; cursor: pointer; }
+.fin-tabs button[aria-pressed="true"] { background: var(--panel); color: var(--navy); box-shadow: 0 2px 8px rgba(38, 44, 66, 0.1); }
+.fin-tabs i { font-style: normal; margin-inline-start: 6px; padding: 1px 9px; border-radius: 100px; background: var(--fill); font-size: 0.8rem; }
+.fin-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.fin-list li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: 14px; padding: 12px 16px; border: 1px solid var(--line); border-radius: 16px; background: var(--panel); }
+.fin-avatar { display: grid; place-items: center; width: 42px; height: 42px; border-radius: 50%; background: var(--fill); color: var(--navy); font-weight: 700; }
+.fin-list li[data-paid="1"] .fin-avatar { background: var(--ok-bg); color: var(--ok); }
+.fin-who { display: grid; min-width: 0; }
+.fin-who strong { color: var(--navy); overflow-wrap: anywhere; }
+.fin-who small { color: var(--soft); }
+.fin-amount { color: var(--navy); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.fin-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-width: 250px; }
+.fin-pay { min-height: 42px; padding: 0 20px; border: 0; border-radius: 12px; background: var(--navy); color: #fff; font: inherit; font-weight: 700; cursor: pointer; }
+.fin-pay:disabled, .fin-quiet:disabled { opacity: 0.55; cursor: progress; }
+.fin-done { padding: 6px 14px; border-radius: 100px; background: var(--ok-bg); color: var(--ok); font-weight: 700; font-size: 0.86rem; }
+.fin-quiet { display: inline-flex; align-items: center; gap: 5px; min-height: 42px; padding: 0 10px; border: 0; border-radius: 10px; background: none; color: var(--muted); font: inherit; font-size: 0.85rem; cursor: pointer; }
+.fin-quiet:hover { background: var(--fill); }
+@media (max-width: 760px) {
+  .fin-sum { grid-template-columns: auto minmax(0, 1fr); gap: 16px; padding: 18px; }
+  .fin-ring { width: 88px; height: 88px; }
+  .fin-main strong { font-size: 1.6rem; }
+  .fin-side { grid-column: 1 / -1; }
+  .fin-side div { flex: 1; min-width: 0; }
+  .fin-list li { grid-template-columns: auto minmax(0, 1fr) auto; row-gap: 10px; }
+  .fin-actions { grid-column: 1 / -1; min-width: 0; justify-content: space-between; }
+  .fin-actions .fin-pay { flex: 1; }
+}

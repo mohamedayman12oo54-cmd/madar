@@ -50,6 +50,7 @@ export const schedulingApi = {
     create: (payload) => api.post("/scheduling/schedules/", payload, T),
     remove: (id) => api.delete(`/scheduling/schedules/${id}/`, T),
   },
+  onlineHub: () => api.get("/scheduling/online/", T),
   sessions: {
     list: (params) => api.get(`/scheduling/sessions/${qs(params)}`, T),
     create: (payload) => api.post("/scheduling/sessions/", payload, T),

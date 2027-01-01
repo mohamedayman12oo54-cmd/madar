@@ -6,7 +6,9 @@ from datetime import timedelta
 from django.db import IntegrityError, transaction
 from django.utils import timezone
 
-from .models import Answer, Attempt, AttemptGrant, Choice, Exam
+from curriculum.models import QuestionTopic
+
+from .models import Answer, Attempt, AttemptGrant, Choice, Exam, Question
 
 # Events the browser may report. Anything else is ignored (never trust the client's vocabulary).
 VIOLATION_TYPES = {"blur", "hidden", "fullscreen_exit", "copy", "paste", "contextmenu", "print", "shortcut"}
@@ -147,6 +149,52 @@ def reopen(exam: Exam, enrollment, by=None) -> AttemptGrant:
         return AttemptGrant.objects.create(exam=exam, enrollment=enrollment, granted_by=by)
 
 
+def duplicate(exam: Exam) -> Exam:
+    """A new DRAFT with the same paper and settings. No audience and no dates: the teacher chooses who gets the
+    copy and when, so a copy can never reach students by accident."""
+    with transaction.atomic():
+        copy = Exam.objects.create(
+            environment=exam.environment, title=f"نسخة من {exam.title}"[:200], description=exam.description,
+            duration_minutes=exam.duration_minutes, shuffle_questions=exam.shuffle_questions,
+            shuffle_choices=exam.shuffle_choices, allow_back=exam.allow_back,
+            max_violations=exam.max_violations, reveal_answers=exam.reveal_answers,
+        )
+        for q in exam.questions.prefetch_related("choices"):
+            new = Question.objects.create(exam=copy, order=q.order, text=q.text, points=q.points, image_id=q.image_id)
+            Choice.objects.bulk_create([Choice(question=new, order=c.order, text=c.text, is_correct=c.is_correct)
+                                        for c in q.choices.all()])
+            QuestionTopic.objects.bulk_create([
+                QuestionTopic(question=new, topic_id=t.topic_id, approved=t.approved)
+                for t in QuestionTopic.objects.filter(question=q)])
+    return copy
+
+
+def question_analysis(exam: Exam):
+    """How the class did on each question. One sitting per student counts - the same BEST sitting that gives his
+    mark - so a retake never counts a student twice. An unanswered question is not a correct one."""
+    sittings = {}
+    for a in exam.attempts.order_by("number"):
+        sittings.setdefault(a.enrollment_id, []).append(expire_if_due(a))
+    counted = [best_attempt(v) for v in sittings.values()]
+    counted = [a.pk for a in counted if a]
+    picks = {}
+    for question_id, choice_id in Answer.objects.filter(attempt_id__in=counted, choice__isnull=False) \
+            .values_list("question_id", "choice_id"):
+        by_choice = picks.setdefault(question_id, {})
+        by_choice[choice_id] = by_choice.get(choice_id, 0) + 1
+    rows = []
+    for number, q in enumerate(exam.questions.prefetch_related("choices"), 1):
+        mine = picks.get(q.pk, {})
+        choices = [{"text": c.text, "is_correct": c.is_correct, "count": mine.get(c.pk, 0)} for c in q.choices.all()]
+        answered = sum(c["count"] for c in choices)
+        correct = sum(c["count"] for c in choices if c["is_correct"])
+        rows.append({"id": q.pk, "number": number, "text": q.text, "image_id": q.image_id, "points": q.points,
+                     "correct": correct, "skipped": len(counted) - answered,
+                     "correct_percent": round(100 * correct / len(counted), 1) if counted else None,
+                     "choices": choices})
+    return {"students": len(counted), "questions": rows}
+
+
 def question_payload(attempt: Attempt, index: int):
     """ONE question for this student, in HER order, with choices (no correctness) — nothing else."""
     qid = attempt.question_order[index]
@@ -158,6 +206,7 @@ def question_payload(attempt: Attempt, index: int):
         "total": len(attempt.question_order),
         "question_id": q.pk,
         "text": q.text,
+        "has_image": q.image_id is not None,
         "points": q.points,
         "choices": [{"id": cid, "text": by_id[cid].text} for cid in attempt.choice_orders[str(q.pk)] if cid in by_id],
         "chosen_choice_id": chosen,

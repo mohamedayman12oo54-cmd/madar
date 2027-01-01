@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Search, History } from "lucide-react";
+import { Check, History, Search, Undo2 } from "lucide-react";
 import { Banner, Modal } from "../auth/ui.jsx";
 import { financialsApi } from "../lib/dashboardApi.js";
 import { ApiError } from "../lib/api.js";
@@ -15,6 +15,43 @@ import {
   fmtMoney,
   useDebounced,
 } from "./common.jsx";
+import "./financials.css";
+
+const num = (n) => Number(n).toLocaleString("ar-EG");
+const RING = 2 * Math.PI * 52;
+
+/** The month at a glance: how much came in, and how much is still out. */
+function MonthSummary({ s }) {
+  const expected = Number(s.expected_total);
+  const share = expected > 0 ? Math.min(1, Number(s.collected_total) / expected) : 0;
+  const percent = Math.floor(share * 100);
+  return (
+    <section className="fin-sum" aria-label="ملخص الشهر">
+      <div className="fin-ring" role="img" aria-label={`تم تحصيل ${num(percent)} بالمئة`}>
+        <svg viewBox="0 0 120 120" aria-hidden="true">
+          <circle className="fin-ring-bg" cx="60" cy="60" r="52" />
+          {share > 0 && <circle className="fin-ring-fg" cx="60" cy="60" r="52" strokeDasharray={`${RING * share} ${RING}`} />}
+        </svg>
+        <b aria-hidden="true">{num(percent)}٪</b>
+      </div>
+      <div className="fin-main">
+        <span className="fin-k">المتحصَّل</span>
+        <strong>{fmtMoney(s.collected_total)}</strong>
+        <span className="fin-k">من أصل {fmtMoney(s.expected_total)}</span>
+      </div>
+      <dl className="fin-side">
+        <div>
+          <dt>المتبقي</dt>
+          <dd>{fmtMoney(s.outstanding_total)}</dd>
+        </div>
+        <div>
+          <dt>دفعوا</dt>
+          <dd>{num(s.paid)} من {num(s.students)}</dd>
+        </div>
+      </dl>
+    </section>
+  );
+}
 
 function HistoryModal({ row, onClose }) {
   const [items, setItems] = useState(null);
@@ -106,25 +143,18 @@ export default function FinancialsPage() {
         <MonthInput value={month} onChange={setMonth} />
       </PageHeader>
       {error && <Banner tone="err">{error}</Banner>}
+      {s && <MonthSummary s={s} />}
       {s && (
-        <div className="dash-cards">
-          <div className="dash-card">
-            <div className="k">المتحصَّل</div>
-            <div className="v">{fmtMoney(s.collected_total)}</div>
-            <div className="stat-sub">
-              {s.paid} من {s.students} دفعوا
-            </div>
-          </div>
-          <div className="dash-card">
-            <div className="k">المتبقي</div>
-            <div className="v">{fmtMoney(s.outstanding_total)}</div>
-            <div className="stat-sub">{s.unpaid} لم يدفعوا</div>
-          </div>
-          <div className="dash-card">
-            <div className="k">المتوقع للشهر</div>
-            <div className="v">{fmtMoney(s.expected_total)}</div>
-            <div className="stat-sub">رسوم الصف × الطلاب النشطين</div>
-          </div>
+        <div className="fin-tabs" role="group" aria-label="حالة الدفع">
+          {[
+            ["", "الكل", s.students],
+            ["unpaid", "لم يدفعوا", s.unpaid],
+            ["paid", "دفعوا", s.paid],
+          ].map(([key, label, count]) => (
+            <button key={key} type="button" aria-pressed={statusFilter === key} onClick={() => setStatusFilter(key)}>
+              {label} <i>{num(count)}</i>
+            </button>
+          ))}
         </div>
       )}
       <div className="dash-filters">
@@ -153,59 +183,49 @@ export default function FinancialsPage() {
             </option>
           ))}
         </select>
-        <select
-          className="inp"
-          aria-label="حالة الدفع"
-          value={statusFilter}
-          onChange={(e) => setStatusFilter(e.target.value)}
-        >
-          <option value="">الكل</option>
-          <option value="paid">المدفوع</option>
-          <option value="unpaid">غير المدفوع</option>
-        </select>
       </div>
       {!data && !error && <p className="field-msg">جاري تحميل البيانات...</p>}
-      {data && data.rows.length === 0 && (
-        <Empty title="لا توجد نتائج" text="لا يوجد طلاب نشطون مطابقون لهذه الاختيارات." />
-      )}
+      {data && data.rows.length === 0 &&
+        (statusFilter === "unpaid" && s.students > 0 && s.unpaid === 0 ? (
+          <Empty title="الكل دفع" text="لا يوجد طالب متأخر في هذه الاختيارات." />
+        ) : (
+          <Empty title="لا توجد نتائج" text="لا يوجد طلاب نشطون مطابقون لهذه الاختيارات." />
+        ))}
       {data && data.rows.length > 0 && (
-        <div className="dash-table-wrap">
-          <table className="dash-table">
-            <thead>
-              <tr>
-                <th>الطالب</th>
-                <th>الصف</th>
-                <th>قيمة الشهر</th>
-                <th>الحالة</th>
-                <th></th>
-              </tr>
-            </thead>
-            <tbody>
-              {data.rows.map((r) => (
-                <tr key={r.enrollment_id}>
-                  <td>{r.name}</td>
-                  <td>{r.grade}</td>
-                  <td>{fmtMoney(r.amount)}</td>
-                  <td>
-                    <button
-                      className={"dash-pill" + (r.status === "paid" ? " on" : "")}
-                      disabled={saving === r.enrollment_id}
-                      onClick={() => toggle(r)}
-                      aria-label={r.status === "paid" ? "تحويل إلى غير مدفوع" : "تسجيل كمدفوع"}
-                    >
-                      {r.status === "paid" ? "مدفوع" : "غير مدفوع"}
+        <ul className="fin-list">
+          {data.rows.map((r) => {
+            const paid = r.status === "paid";
+            return (
+              <li key={r.enrollment_id} data-paid={paid ? 1 : 0}>
+                <span className="fin-avatar" aria-hidden="true">{paid ? <Check size={18} /> : r.name.trim().charAt(0)}</span>
+                <div className="fin-who">
+                  <strong>{r.name}</strong>
+                  <small>{r.grade}{paid && r.paid_at ? ` • دفع ${fmtDateTime(r.paid_at)}` : ""}</small>
+                </div>
+                <b className="fin-amount">{fmtMoney(r.amount)}</b>
+                <div className="fin-actions">
+                  {paid ? (
+                    <>
+                      <span className="fin-done">مدفوع</span>
+                      <button type="button" className="fin-quiet" disabled={saving === r.enrollment_id}
+                        onClick={() => toggle(r)} aria-label="تحويل إلى غير مدفوع">
+                        <Undo2 size={14} aria-hidden="true" /> تراجع
+                      </button>
+                    </>
+                  ) : (
+                    <button type="button" className="fin-pay" disabled={saving === r.enrollment_id}
+                      onClick={() => toggle(r)} aria-label="تسجيل كمدفوع">
+                      {saving === r.enrollment_id ? "جارٍ الحفظ…" : "سجّل الدفع"}
                     </button>
-                  </td>
-                  <td>
-                    <button className="mini-btn" onClick={() => setHistory(r)}>
-                      <History size={13} /> السجل
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+                  )}
+                  <button type="button" className="fin-quiet" onClick={() => setHistory(r)}>
+                    <History size={14} aria-hidden="true" /> السجل
+                  </button>
+                </div>
+              </li>
+            );
+          })}
+        </ul>
       )}
       {history && <HistoryModal row={history} onClose={() => setHistory(null)} />}
     </>

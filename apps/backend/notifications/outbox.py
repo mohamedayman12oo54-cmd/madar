@@ -90,6 +90,10 @@ def _notification_text(n, child):
             return f"غياب — {child}", f"سُجّل غياب {child} في حصة {what}."
         return f"لم يذاكر الدرس — {child}", f"سُجّل أن {child} لم يذاكر الدرس في حصة {what}."
     if n.type == T.NEW_EXAM and n.exam is not None:
+        from learning.views import REMINDER_TITLE
+
+        if n.title == REMINDER_TITLE:
+            return f"تذكير امتحان — {child}", f"لم يبدأ {child} امتحان «{n.exam.title}» بعد."
         return f"امتحان متاح — {child}", f"امتحان «{n.exam.title}» متاح الآن."
     if n.type == T.RATING_PUBLISHED:
         return f"التقييم الشهري — {child}", "تم نشر التقييم الشهري. اضغط للاطلاع عليه."

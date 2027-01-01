@@ -22,11 +22,21 @@ const vite = await createServer({ server: { middlewareMode: true }, appType: "cu
 const { default: OnlineClasses } = await vite.ssrLoadModule("/src/online/OnlineClasses.jsx");
 const { default: AgentComingSoon } = await vite.ssrLoadModule("/src/agent/AgentComingSoon.jsx");
 const { MemoryRouter } = await vite.ssrLoadModule("react-router-dom");
-test.after(() => vite.close());
+let mounted = null;
+const unmount = async () => {
+  if (mounted) await act(async () => mounted.unmount());
+  mounted = null;
+};
+// The countdown ticks every second: an unmounted tree would keep the test process alive for ever.
+test.after(async () => {
+  await unmount();
+  await vite.close();
+});
 
 async function mount(element) {
+  await unmount();
   w.document.body.innerHTML = "<div id='root'></div>";
-  const root = createRoot(w.document.getElementById("root"));
+  const root = (mounted = createRoot(w.document.getElementById("root")));
   await act(async () => root.render(element));
   return root;
 }

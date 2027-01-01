@@ -1,0 +1,26 @@
+* { box-sizing: border-box; }
+body { margin: 0; min-height: 100vh; background: #f6f3ed; color: #2c3247; font-family: "IBM Plex Sans Arabic", "Segoe UI", Tahoma, system-ui, sans-serif; }
+.top { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 20px; padding-top: max(12px, env(safe-area-inset-top)); background: #fff; border-bottom: 1px solid rgba(49, 56, 81, 0.13); }
+.brand { display: flex; align-items: center; gap: 10px; font-size: 1.15rem; color: #313851; }
+.brand img { border-radius: 9px; }
+.back { color: #313851; font-weight: 600; text-decoration: none; padding: 8px 14px; border: 1px solid rgba(49, 56, 81, 0.22); border-radius: 12px; }
+.wrap { display: grid; grid-template-columns: 340px minmax(0, 520px); gap: 24px; justify-content: center; align-items: start; padding: 28px 20px; }
+.summary { padding: 24px; border-radius: 22px; color: #fff; background: linear-gradient(145deg, #313851, #1f2438); }
+.summary .k { margin: 0; opacity: 0.75; font-size: 0.85rem; }
+.summary h1 { margin: 4px 0 12px; font-size: 1.4rem; }
+.amount { margin: 0; font-size: 2.2rem; font-weight: 700; }
+.period { margin: 0; opacity: 0.8; font-size: 0.9rem; }
+.summary ul { margin: 20px 0 0; padding: 16px 18px 0 0; border-top: 1px solid rgba(255, 255, 255, 0.18); font-size: 0.86rem; line-height: 1.9; opacity: 0.9; }
+.pay { min-width: 0; background: #fff; border: 1px solid rgba(49, 56, 81, 0.13); border-radius: 22px; overflow: hidden; }
+.state { margin: 0; padding: 18px; text-align: center; color: #626977; }
+.state[hidden] { display: none; }
+iframe { display: block; width: 100%; height: 820px; border: 0; background: #fff; }
+.help { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px; padding: 12px 18px; border-top: 1px solid rgba(49, 56, 81, 0.13); }
+.help a { color: #626977; font-size: 0.85rem; }
+@media (max-width: 900px) {
+  .wrap { grid-template-columns: minmax(0, 520px); gap: 12px; padding: 12px; }
+  .summary { padding: 16px 18px; }
+  .summary h1 { margin-bottom: 4px; font-size: 1.15rem; }
+  .amount { font-size: 1.6rem; }
+  .summary ul { display: none; }
+}

@@ -252,6 +252,62 @@ AI_INLINE_WORKERS = env_int("AI_INLINE_WORKERS", 4)   # simultaneous provider ca
 if "test" in sys.argv:
     AI_WORKER_MODE = "external"  # tests drive the worker by hand; threads would race the test transaction
 
+# --- Intelligent Student Monitoring Agent (ai/agent_*.py) ------------------------
+# Global kill-switch. OFF by default and never implied by the presence of users: the agent also needs the
+# `ai.performance_analysis` entitlement and an explicit per-environment activation (ai.AgentActivation).
+# Checked at the API, in the worker and again at intervention execution.
+AGENT_FEATURE_ENABLED = env_bool("AGENT_FEATURE_ENABLED", False)
+
+# --- Monitoring Agent LLM provider (ai/agent_llm.py, ai/openai_compatible.py) — Stage 05-A -----------------
+# INDEPENDENT of the AI Quiz / Study Assistant provider above (LLM_PROVIDER / GEMINI_*): the agent's Stage 01-03 use
+# ONLY these settings and never fall back to Gemini. Values are kept as raw strings and validated lazily when an agent
+# client is requested (ai.agent_llm.AgentLLMConfig), so a missing or malformed value never blocks Django start-up,
+# the workers or any other AI feature. Documented in ai/AGENT_EVALUATION.md.
+AGENT_LLM_PROVIDER = env_str("AGENT_LLM_PROVIDER", "openai_compatible")
+AGENT_LLM_BASE_URL = env_str("AGENT_LLM_BASE_URL", "")          # e.g. https://api.groq.com/openai/v1
+AGENT_LLM_API_KEY = env_str("AGENT_LLM_API_KEY", "")            # agent-specific; never GEMINI_API_KEY
+AGENT_LLM_MODEL = env_str("AGENT_LLM_MODEL", "")                # no default: models change
+AGENT_LLM_PROFILE = env_str("AGENT_LLM_PROFILE", "")            # groq | openrouter | generic; blank = from the host
+AGENT_LLM_ALLOWED_HOSTS = env_str("AGENT_LLM_ALLOWED_HOSTS", "api.groq.com,openrouter.ai")
+AGENT_LLM_STRUCTURED_OUTPUT = env_str("AGENT_LLM_STRUCTURED_OUTPUT", "json_object")  # json_schema | json_object | none
+AGENT_LLM_STRICT_SCHEMA = env_str("AGENT_LLM_STRICT_SCHEMA", "true")
+AGENT_LLM_TOKEN_PARAMETER = env_str("AGENT_LLM_TOKEN_PARAMETER", "")  # max_tokens | max_completion_tokens; blank = profile
+AGENT_LLM_MAX_OUTPUT_TOKENS = env_str("AGENT_LLM_MAX_OUTPUT_TOKENS", "4096")
+AGENT_LLM_TIMEOUT_SECONDS = env_str("AGENT_LLM_TIMEOUT_SECONDS", "60")
+AGENT_LLM_MAX_RETRIES = env_str("AGENT_LLM_MAX_RETRIES", "1")
+AGENT_LLM_RETRY_BASE_SECONDS = env_str("AGENT_LLM_RETRY_BASE_SECONDS", "1")
+AGENT_LLM_RETRY_MAX_WAIT_SECONDS = env_str("AGENT_LLM_RETRY_MAX_WAIT_SECONDS", "30")
+AGENT_LLM_TEMPERATURE = env_str("AGENT_LLM_TEMPERATURE", "0")   # set to an empty value to not send it
+if os.environ.get("AGENT_LLM_TEMPERATURE") is not None and not os.environ["AGENT_LLM_TEMPERATURE"].strip():
+    AGENT_LLM_TEMPERATURE = ""
+AGENT_LLM_TOP_P = env_str("AGENT_LLM_TOP_P", "")
+# Stage 05-B efficiency controls. Blank = not sent / global cap. Reasoning controls exist only for the openrouter
+# (`reasoning` object) and groq (`reasoning_effort`) profiles; set at most one of the two.
+AGENT_LLM_REASONING_EFFORT = env_str("AGENT_LLM_REASONING_EFFORT", "")          # low | medium | high
+AGENT_LLM_REASONING_MAX_TOKENS = env_str("AGENT_LLM_REASONING_MAX_TOKENS", "")  # openrouter only, e.g. 1024
+AGENT_LLM_STAGE01_MAX_OUTPUT_TOKENS = env_str("AGENT_LLM_STAGE01_MAX_OUTPUT_TOKENS", "")
+AGENT_LLM_STAGE02_MAX_OUTPUT_TOKENS = env_str("AGENT_LLM_STAGE02_MAX_OUTPUT_TOKENS", "")
+AGENT_LLM_STAGE03_MAX_OUTPUT_TOKENS = env_str("AGENT_LLM_STAGE03_MAX_OUTPUT_TOKENS", "")
+# Model price metadata for cost ESTIMATES (per million tokens). Blank = unknown; a provider is never assumed free.
+AGENT_LLM_INPUT_PRICE_PER_MILLION = env_str("AGENT_LLM_INPUT_PRICE_PER_MILLION", "")
+AGENT_LLM_OUTPUT_PRICE_PER_MILLION = env_str("AGENT_LLM_OUTPUT_PRICE_PER_MILLION", "")
+AGENT_LLM_PRICE_CURRENCY = env_str("AGENT_LLM_PRICE_CURRENCY", "USD")
+# Explicit opt-in for `manage.py evaluate_monitoring_agent --mode live`. Independent of AGENT_FEATURE_ENABLED: live
+# evaluation never needs (or enables) the production agent routes.
+AGENT_LLM_EVALUATION_ENABLED = env_bool("AGENT_LLM_EVALUATION_ENABLED", False)
+if "test" in sys.argv:
+    # Hermetic tests: a developer .env with a real agent key must never let the suite reach a provider, and no local
+    # tuning (provider, caps, reasoning) may change test behaviour. Tests that need values set them with override_settings.
+    AGENT_LLM_API_KEY = ""
+    AGENT_LLM_EVALUATION_ENABLED = False
+    AGENT_LLM_BASE_URL = AGENT_LLM_MODEL = AGENT_LLM_PROFILE = AGENT_LLM_TOKEN_PARAMETER = AGENT_LLM_TOP_P = ""
+    AGENT_LLM_REASONING_EFFORT = AGENT_LLM_REASONING_MAX_TOKENS = ""
+    AGENT_LLM_STAGE01_MAX_OUTPUT_TOKENS = AGENT_LLM_STAGE02_MAX_OUTPUT_TOKENS = AGENT_LLM_STAGE03_MAX_OUTPUT_TOKENS = ""
+    AGENT_LLM_ALLOWED_HOSTS, AGENT_LLM_STRUCTURED_OUTPUT, AGENT_LLM_STRICT_SCHEMA = "api.groq.com,openrouter.ai", "json_object", "true"
+    AGENT_LLM_MAX_OUTPUT_TOKENS, AGENT_LLM_TIMEOUT_SECONDS, AGENT_LLM_MAX_RETRIES = "4096", "60", "1"
+    AGENT_LLM_RETRY_BASE_SECONDS, AGENT_LLM_RETRY_MAX_WAIT_SECONDS, AGENT_LLM_TEMPERATURE = "1", "30", "0"
+    AGENT_LLM_INPUT_PRICE_PER_MILLION = AGENT_LLM_OUTPUT_PRICE_PER_MILLION = ""
+
 # --- AI Quiz generation (ai/quiz_contract.py, ai/quiz_prompt.py) ---------------
 # The quiz LANGUAGE has no default: Madar has no language policy yet, so the
 # deployment must choose one explicitly. One of: ar-msa (Modern Standard
@@ -630,6 +686,8 @@ KASHIER_WEBHOOK_URL = env_str("KASHIER_WEBHOOK_URL", "")
 # Where the teacher's BROWSER lands after the hosted page (a FRONTEND route, display only —
 # a redirect is never proof of payment). e.g. https://app.example.com/app/billing
 BILLING_CHECKOUT_RETURN_URL = env_str("BILLING_CHECKOUT_RETURN_URL", "")
+# How a renewal charge is labelled. Kashier's own pages disagree (CONTAUTH vs RECURRING / MOTO): confirm in test mode.
+KASHIER_CHARGE_INTERACTION_SOURCE = env_str("KASHIER_CHARGE_INTERACTION_SOURCE", "CONTAUTH")
 # BILL-EXT-01: agreement cadence values are configuration, deliberately NOT defaulted.
 KASHIER_AGREEMENT_TYPE = env_str("KASHIER_AGREEMENT_TYPE", "")
 KASHIER_AGREEMENT_PAYMENT_FREQUENCY = env_str("KASHIER_AGREEMENT_PAYMENT_FREQUENCY", "")

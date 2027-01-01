@@ -1,6 +1,7 @@
 """
 BILL-WU-025 — renewal claim, crash safety and cancellation skip tests.
 """
+import json
 from datetime import timedelta
 from io import StringIO
 from unittest import mock
@@ -15,7 +16,8 @@ from environments.models import Environment, EnvironmentMembership
 
 from .management.commands.process_billing_renewals import claim_due_subscription
 from .models import AmountOwed, BillingPeriod, PaymentAttempt, Plan, RecurringAgreement, Subscription
-from .providers import FakePaymentProvider
+from .entitlements import Basis, decide
+from .providers import ChargeResult, FakePaymentProvider
 
 
 def run_renewals(*args):
@@ -83,6 +85,91 @@ class OneAttemptOneChargePerPeriodTests(_Fixture):
         self.assertEqual(subscription.current_period_end, old_end + timedelta(days=30))
         self.assertEqual(AmountOwed.objects.get(billing_period=attempt.billing_period).status, AmountOwed.Status.SATISFIED)
         self.assertIn("1 charged", out)
+
+
+class AccessWhileARenewalIsUnpaidTests(_Fixture):
+    """commercial-model §Failed renewal: a single failed renewal must not immediately terminate access."""
+
+    def _renew(self, outcome):
+        subscription = self.make_due_subscription()
+        PaymentAttempt.objects.create(
+            environment=self.env, subscription=subscription, billing_period=subscription.periods.get(),
+            merchant_order_id="first-payment", amount_minor_units=self.plan.price_minor_units,
+            currency=self.plan.currency, status=PaymentAttempt.Status.SUCCEEDED,
+        )
+        with mock.patch("billing.management.commands.process_billing_renewals.get_payment_provider",
+                        return_value=FakePaymentProvider()), \
+             mock.patch.object(FakePaymentProvider, "charge_saved_agreement",
+                               return_value=ChargeResult(outcome=outcome)):
+            run_renewals()
+        return decide(self.env, now=timezone.now() + timedelta(seconds=5))
+
+    def test_access_continues_after_a_declined_renewal(self):
+        decision = self._renew("failed")
+        self.assertTrue(decision.access_granted)
+        self.assertEqual(decision.basis, Basis.PAYMENT_FAILED_PENDING_POLICY)
+
+    def test_access_continues_while_the_outcome_is_unknown(self):
+        self.assertTrue(self._renew("unknown").access_granted)
+
+
+class SavedCardLookupTests(_Fixture):
+    @override_settings(
+        PAYMENT_PROVIDER="kashier", KASHIER_MODE="test", KASHIER_MERCHANT_ID="MID-1-1", KASHIER_PAYMENT_API_KEY_TEST="k",
+        KASHIER_SECRET_KEY_TEST="s",
+    )
+    def test_a_missing_token_is_fetched_charged_and_remembered(self):
+        """What a checkout confirmed without a token leaves behind: the agreement id standing in for the card."""
+        subscription = self.make_due_subscription()
+        RecurringAgreement.objects.filter(subscription=subscription).update(card_token="agr_abc")
+        calls = []
+
+        def transport(method, url, headers, body, timeout):
+            calls.append((method, json.loads(body) if body else None))
+            if method == "GET":
+                payload = {"data": [{"token": "real-token", "agreementId": "agr_abc",
+                                     "customerReference": f"madar-sub-{subscription.pk}"}]}
+            else:
+                payload = {"status": "SUCCESS", "transactionId": "TX-77"}
+            return 200, json.dumps(payload).encode()
+
+        with mock.patch("billing.providers.kashier.default_transport", transport):
+            out = run_renewals()
+
+        self.assertIn("1 charged", out)
+        self.assertEqual([m for m, _ in calls], ["GET", "POST"])
+        self.assertEqual(calls[1][1]["paymentMethod"]["card"]["cardToken"], "real-token")
+        self.assertEqual(RecurringAgreement.objects.get(subscription=subscription).card_token, "real-token")
+        self.assertEqual(PaymentAttempt.objects.get(subscription=subscription).status, PaymentAttempt.Status.SUCCEEDED)
+
+
+class LimitTests(_Fixture):
+    def test_subscriptions_that_are_not_due_do_not_use_up_the_limit(self):
+        """A due subscription must be charged however many not-due ones come before it."""
+        other_teacher = User.objects.create_user(
+            role=User.Role.TEACHER, name="t2", email="t2-limit@example.com", phone="201020000222",
+            password="Str0ng!Pass", is_active=True,
+        )
+        other_env = Environment.objects.create(owner=other_teacher, name="env2")
+        now = timezone.now()
+        paid_up = Subscription.objects.create(
+            environment=other_env, plan=self.plan, state=Subscription.State.ACTIVE,
+            current_period_start=now, current_period_end=now + timedelta(days=30),
+        )
+        BillingPeriod.objects.create(environment=other_env, subscription=paid_up,
+                                     period_start=now, period_end=now + timedelta(days=30))
+        paid_up.active_agreement = RecurringAgreement.objects.create(
+            environment=other_env, subscription=paid_up, card_token="tok_other",
+            kashier_agreement_id="agr_other", mode=RecurringAgreement.Mode.TEST,
+        )
+        paid_up.save(update_fields=["active_agreement"])
+        due = self.make_due_subscription()
+        self.assertLess(paid_up.pk, due.pk)
+        with mock.patch("billing.management.commands.process_billing_renewals.get_payment_provider",
+                        return_value=FakePaymentProvider()):
+            out = run_renewals("--limit", "1")
+        self.assertIn("1 charged", out)
+        self.assertTrue(PaymentAttempt.objects.filter(subscription=due).exists())
 
 
 class ConcurrentClaimTests(_Fixture):

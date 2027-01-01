@@ -13,6 +13,8 @@ Design rules for exams (the browser can never be trusted, so the SERVER owns eve
   * the browser reports suspicious events (leaving the page, exiting full screen, copy, print…); the
     server counts them and closes the attempt itself when the teacher's limit is reached.
 """
+import secrets
+
 from django.db import models
 from django.db.models import Exists, OuterRef, Q
 
@@ -83,6 +85,8 @@ class Exam(Targeted):
     reveal_answers = models.BooleanField(default=False)
     opens_at = models.DateTimeField(null=True, blank=True)
     closes_at = models.DateTimeField(null=True, blank=True)
+    # When the teacher last reminded the students who have not started (one reminder every few hours at most).
+    reminded_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         ordering = ["-created_at"]
@@ -91,7 +95,23 @@ class Exam(Targeted):
         return self.title
 
 
+def exam_image_path(instance, filename):
+    """Random name under the environment's folder: the teacher's file name never touches the disk."""
+    ext = {"image/png": "png", "image/jpeg": "jpg", "image/webp": "webp"}.get(instance.content_type, "img")
+    return f"exam-images/{instance.environment_id}/{secrets.token_urlsafe(24)}.{ext}"
+
+
+class ExamImage(TenantOwnedModel):
+    """A picture for a question. Kept apart from the question because editing an exam rewrites its questions,
+    and a copied exam shows the same picture."""
+
+    file = models.FileField(upload_to=exam_image_path, max_length=255)
+    content_type = models.CharField(max_length=20)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+
 class Question(models.Model):
+    image = models.ForeignKey(ExamImage, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
     exam = models.ForeignKey(Exam, on_delete=models.CASCADE, related_name="questions")
     order = models.PositiveSmallIntegerField(default=0)
     text = models.TextField(max_length=1500)

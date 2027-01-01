@@ -5,6 +5,7 @@ import { Btn, Banner } from "../auth/ui.jsx";
 import { PageHeader, Empty } from "../dashboard/common.jsx";
 import logo from "../assets/madar-logo.png";
 import { studentExamsApi as X } from "../lib/examsApi.js";
+import ExamImage from "../components/ExamImage.jsx";
 import { ApiError } from "../lib/api.js";
 import { useSession } from "../state/session.jsx";
 import { CHOICE_LETTERS, band, clampPct, clock, nAr, pctText, progressPct, warningInfo, warningsText } from "../lib/exam.js";
@@ -411,6 +412,7 @@ export function ExamRunPage() {
                   <h2>مراجعة الإجابات</h2>
                   {result.review.map((r, i) => (
                     <div key={i} className="xq"><b>{nAr(i + 1)}. {r.text}</b>
+                      {r.has_image && <ExamImage cacheKey={r.question_id} load={() => X.image(id, r.question_id)} />}
                       {r.choices.map((c, j) => <div key={j} className={"xrev" + (c.is_correct ? " is-right" : c.chosen ? " is-wrong" : "")}>{c.text}{c.chosen ? " ← إجابتك" : ""}</div>)}
                     </div>
                   ))}
@@ -448,6 +450,7 @@ export function ExamRunPage() {
           <section className="xr-card" aria-live="polite">
             <div className="xr-qhead"><span className="xr-qno">سؤال {nAr(index + 1)}</span><span className="xr-pts">{nAr(q.points)} {q.points === 1 ? "درجة" : "درجات"}</span></div>
             <p className="xr-text">{q.text}</p>
+            {q.has_image && <ExamImage cacheKey={q.question_id} load={() => X.image(id, q.question_id)} />}
             <div className="xr-choices" role="radiogroup" aria-label="الاختيارات">
               {q.choices.map((c, i) => (
                 <button key={c.id} type="button" role="radio" aria-checked={chosen === c.id} className={"xr-choice" + (chosen === c.id ? " is-on" : "")} onClick={() => setChosen(c.id)}>

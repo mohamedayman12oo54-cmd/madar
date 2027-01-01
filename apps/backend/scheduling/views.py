@@ -10,6 +10,7 @@ from accounts.permissions import IsTeacher
 from environments.tenancy import IsEnvironmentMember, TenantScopedQuerySetMixin
 
 from .meeting import effective_meeting_url
+from .online import teacher_hub
 from .models import AttendanceRecord, GuestVisit, RecitationRecord, Schedule, SessionInstance
 from .serializers import (
     BulkSessionSerializer,
@@ -88,6 +89,16 @@ class SessionInstanceListCreateView(TenantScopedQuerySetMixin, generics.ListCrea
 
     def get_serializer_class(self):
         return SessionInstanceCreateSerializer if self.request.method == "POST" else SessionInstanceSerializer
+
+
+class OnlineHubView(APIView):
+    """The teacher's online-lessons page: rooms, this week's lessons and who has joined."""
+
+    permission_classes = IS_ENV_OWNER
+
+    def get(self, request):
+        close_due_sessions(request.environment)
+        return Response(teacher_hub(request.environment))
 
 
 class SessionBulkCreateView(APIView):

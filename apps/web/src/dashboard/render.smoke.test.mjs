@@ -160,6 +160,20 @@ const ROUTES = {
     results: [{ id: 1, name: "G1", grade_id: 1, student_count: 2 }],
   },
   "/academics/enrollments/": { count: 1, next: null, previous: null, results: [ENROLLMENT] },
+  "/scheduling/online/": {
+    now: new Date().toISOString(),
+    rooms: [
+      { group_id: 1, name: "G1", grade_id: 1, grade: "أول", meeting_url: "https://zoom.us/j/1", members: 2,
+        slots: [{ weekday: 5, start_time: "19:00:00", end_time: "20:00:00", has_own_link: false }] },
+      { group_id: 2, name: "G2", grade_id: 1, grade: "أول", meeting_url: "", members: 0, slots: [] },
+    ],
+    lessons: [
+      { id: 1, group_id: 1, group: "G1", grade: "أول", members: 2, state: "live", url: "https://zoom.us/j/1",
+        scheduled_at: new Date().toISOString(), ends_at: new Date(Date.now() + 3600000).toISOString(), joined: ["سارة"] },
+      { id: null, group_id: 1, group: "G1", grade: "أول", members: 2, state: "upcoming", url: "https://zoom.us/j/1",
+        scheduled_at: new Date(Date.now() + 2 * 86400000).toISOString(), ends_at: null, joined: [] },
+    ],
+  },
   "/scheduling/sessions/": {
     count: 3,
     results: [
@@ -849,6 +863,7 @@ const PAGES = [
   "/app/students",
   "/app/groups",
   "/app/sessions",
+  "/app/online",
   "/app/attendance",
   "/app/attendance?session=1",
   "/app/scan",

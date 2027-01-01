@@ -6,6 +6,7 @@ import {
   Users,
   UsersRound,
   CalendarClock,
+  Video,
   ClipboardCheck,
   GraduationCap,
   Wallet,
@@ -29,6 +30,7 @@ export const dashboardNavGroups = [
     title: "التدريس اليومي",
     items: [
       { to: "/app/sessions", label: "الجلسات", icon: CalendarClock },
+      { to: "/app/online", label: "الحصص الأونلاين", icon: Video },
       { to: "/app/attendance", label: "الحضور والتسميع", icon: ClipboardCheck },
       { to: "/app/scan", label: "مسح رمز الطالب", icon: ScanLine },
       // groups first: a student is added INTO a group, so the group has to exist before the student

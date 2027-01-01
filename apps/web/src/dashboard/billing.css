@@ -585,3 +585,40 @@
 .pw-plan li[data-off="1"] {
   color: var(--soft);
 }
+
+/* ---- plans as three separate cards, the best value lifted ---- */
+.bl-ladder { gap: 16px; border: 0; background: none; border-radius: 0; overflow: visible; padding-block-start: 12px; }
+.bl-plan, .bl-plan + .bl-plan { position: relative; grid-template-rows: none; grid-auto-rows: max-content; align-content: start; gap: 12px; padding: 24px 22px; border: 1px solid var(--line); border-radius: 22px; background: var(--panel); }
+.bl-plan[data-current="1"] { border-color: var(--ok); box-shadow: 0 0 0 1px var(--ok); background: var(--panel); }
+.bl-plan[data-best="1"] { color: #fff; border-color: transparent; background: linear-gradient(150deg, #3a4262, #262c42); box-shadow: 0 16px 36px rgba(38, 44, 66, 0.26); }
+.bl-plan[data-best="1"] .bl-plan-name, .bl-plan[data-best="1"] .bl-price, .bl-plan[data-best="1"] .bl-cap, .bl-plan[data-best="1"] .bl-feats li { color: #fff; }
+.bl-plan[data-best="1"] .bl-price span, .bl-plan[data-best="1"] .bl-value span, .bl-plan[data-best="1"] .bl-hint { color: rgba(255, 255, 255, 0.78); }
+.bl-plan[data-best="1"] .bl-cta .abtn { background: var(--cream); color: var(--navy); }
+.bl-ribbon { position: absolute; inset-block-start: -11px; inset-inline-start: 20px; padding: 3px 14px; border-radius: 100px; background: #f5b955; color: #3a2700; font-size: 0.78rem; font-weight: 700; }
+.bl-price { flex-wrap: wrap; row-gap: 0; }
+.bl-price b { font-size: 2.1rem; }
+.bl-price span { flex-basis: 100%; }
+.bl-value { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 28px; font-size: 0.85rem; }
+.bl-value span { color: var(--soft); }
+.bl-value b { padding: 2px 10px; border-radius: 100px; background: var(--ok-bg); color: var(--ok); font-size: 0.8rem; }
+.bl-cap { display: flex; align-items: center; gap: 8px; padding-block: 12px; border-block-start: 1px solid rgba(128, 135, 160, 0.25); }
+.bl-all { margin-block-start: 16px; padding: 18px 22px; border: 1px solid var(--line); border-radius: 18px; background: var(--panel); }
+.bl-all > strong { display: block; margin-block-end: 12px; color: var(--navy); }
+.bl-all .bl-feats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.bl-all .bl-feats svg { color: var(--ok); }
+.bl-consent { padding: 14px 18px; border-radius: 14px; background: var(--fill); }
+@media (max-width: 900px) {
+  .bl-ladder { grid-template-columns: minmax(0, 1fr); }
+  .bl-all .bl-feats { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* ---- what happened after the payment page: one clear card ---- */
+.bl-result { justify-items: center; text-align: center; gap: 8px; padding: 28px 22px; border-radius: 22px; }
+.bl-result strong { font-size: 1.2rem; }
+.bl-result > span:not(.bl-result-icon) { max-width: 52ch; color: var(--muted); }
+.bl-result-icon { position: relative; display: grid; place-items: center; width: 64px; height: 64px; border-radius: 50%; background: var(--panel); color: var(--warn); }
+.bl-result[data-tone="good"] .bl-result-icon { background: var(--ok); color: #fff; }
+.bl-result[data-tone="bad"] .bl-result-icon { background: var(--bad); color: #fff; }
+.bl-result-icon[data-waiting="1"]::after { content: ""; position: absolute; inset: -5px; border-radius: 50%; border: 3px solid transparent; border-top-color: var(--navy); animation: bl-spin 1s linear infinite; }
+@keyframes bl-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .bl-result-icon[data-waiting="1"]::after { animation: none; } }

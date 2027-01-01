@@ -66,8 +66,13 @@ class NotificationListView(TenantScopedQuerySetMixin, generics.ListAPIView):
             # One representative row per broadcast AND per published video / file / summary / exam.
             reminder = Notification.Type.CLASS_REMINDER
             keep_q = Q(broadcast__isnull=True, content_item__isnull=True, exam__isnull=True) & ~Q(type=reminder)
-            for field in ("broadcast", "content_item", "exam"):
+            from learning.views import REMINDER_TITLE
+
+            for field in ("broadcast", "content_item"):
                 keep_q |= Q(id__in=self._first_ids(qs, field))
+            # "Exam published" and "you have not started it" are different events: one row each.
+            for events in (qs.exclude(title=REMINDER_TITLE), qs.filter(title=REMINDER_TITLE)):
+                keep_q |= Q(id__in=self._first_ids(events, "exam"))
             keep_q |= Q(id__in=self._first_ids(qs.filter(type=reminder), "session"))
             qs = qs.filter(keep_q)
         return qs

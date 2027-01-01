@@ -55,7 +55,8 @@ self.addEventListener("fetch", (event) => {
       fetch(request)
         .then((res) => {
           // Cache only a healthy, same-origin page: never an error page or a redirect to somewhere else.
-          if (res.ok && res.type === "basic" && !res.redirected) {
+          // The payment page is not the app shell: caching it would make it what opens when offline.
+          if (res.ok && res.type === "basic" && !res.redirected && !url.pathname.startsWith("/checkout")) {
             const copy = res.clone();
             caches.open(SHELL).then((c) => c.put(OFFLINE_URL, copy)).catch(() => {});
           }

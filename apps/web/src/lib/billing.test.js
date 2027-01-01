@@ -236,3 +236,46 @@ test("a gift waiting behind the trial is announced and the trial-ending nag is h
   assert.ok(bannerFor(noGift, NOW));
   assert.doesNotMatch(accessSummary(noGift, NOW).text, /هدية/);
 });
+
+// ------------------------------------------------------------------ the payment page held inside Madar
+import { readFileSync as readPublic } from "node:fs";
+import vm from "node:vm";
+
+function runCheckoutPage(stored) {
+  const went = [];
+  const listeners = {};
+  const elements = {};
+  const frame = { contentWindow: {}, addEventListener() {}, src: "" };
+  const element = (id) => (id === "frame" ? frame : (elements[id] ||= { textContent: "", href: "", hidden: false }));
+  const window = {
+    sessionStorage: { getItem: () => stored },
+    location: { origin: "https://app.madar.test", replace: (u) => went.push(u), assign: (u) => went.push(u) },
+    document: { getElementById: element },
+    addEventListener: (type, fn) => (listeners[type] = fn),
+    setTimeout: (fn) => fn(),
+  };
+  vm.runInNewContext(readPublic(new URL("../../public/checkout.js", import.meta.url), "utf8"), { window, URL });
+  const say = (message, params, origin = "https://payments.kashier.io", source = frame.contentWindow) =>
+    listeners.message?.({ origin, source, data: { message, params } });
+  return { went, frame, elements, say };
+}
+
+test("checkout page: only a Kashier address is ever framed", () => {
+  for (const url of ["https://evil.test/pay", "http://payments.kashier.io/x", "https://kashier.io.evil.test/", "javascript:alert(1)"]) {
+    const page = runCheckoutPage(JSON.stringify({ url, attempt_id: 5 }));
+    assert.equal(page.frame.src, "", url);
+    assert.deepEqual(page.went, ["/app/billing"], url);
+  }
+  assert.deepEqual(runCheckoutPage(null).went, ["/app/billing"]);
+});
+
+test("checkout page: shows the plan and listens only to Kashier in its own frame", () => {
+  const page = runCheckoutPage(JSON.stringify({ url: "https://payments.kashier.io/session/abc", attempt_id: 5, plan: "ترم", amount: "٩٬٥٠٠ ج.م" }));
+  assert.equal(page.frame.src, "https://payments.kashier.io/session/abc");
+  assert.equal(page.elements.amount.textContent, "٩٬٥٠٠ ج.م");
+  page.say("paymentSuccess", {}, "https://evil.test");
+  page.say("paymentSuccess", {}, "https://payments.kashier.io", {});
+  assert.deepEqual(page.went, []);
+  page.say("urlRedirection", { redirectUrl: "https://other-domain.test/app/billing?attempt_id=5&paymentStatus=SUCCESS" });
+  assert.deepEqual(page.went, ["/app/billing?attempt_id=5"]);
+});

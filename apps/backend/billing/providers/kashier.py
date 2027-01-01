@@ -29,7 +29,7 @@ from decimal import Decimal, InvalidOperation
 from urllib.parse import quote, urlparse
 
 from django.conf import settings
-from django.db import connection
+from django.db import DatabaseError, connection, transaction
 from django.utils import timezone
 
 from billing.providers import (
@@ -42,6 +42,10 @@ HTTP_TIMEOUT_SECONDS = 20
 # payload's signatureKeys omits any, an attacker could tamper with it, so the
 # event is rejected rather than trusted.
 REQUIRED_SIGNED_KEYS = frozenset({"amount", "currency", "merchantOrderId", "status", "transactionId"})
+
+# Kashier's saved-card list has no "filter by customer" parameter, so it is read newest first, page by page.
+TOKEN_PAGE_SIZE = 100
+TOKEN_MAX_PAGES = 20
 
 _TOKEN_KEYS = ("cardDataToken", "cardToken")          # the docs are inconsistent; accept both
 _AGREEMENT_KEYS = ("agreementId",)
@@ -209,14 +213,20 @@ class KashierProvider(PaymentProvider):
         agreement = self._agreement()
         body = {
             "expireAt": (timezone.now() + timezone.timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%S.000Z"),
-            "maxFailureAttempts": 3,
+            # One try per page: the first declined card closes the attempt for good (a terminal attempt is
+            # never reopened), so the same page must not be able to charge a second card afterwards.
+            "maxFailureAttempts": 1,
             "paymentType": "credit",
             "amount": amount_text(attempt.amount_minor_units),
             "currency": attempt.currency,
             "merchantId": self._merchant_id(),
+            # The API reference requires "order"; the recurring guide's example says "merchantOrderId".
+            "order": attempt.merchant_order_id,
             "merchantOrderId": attempt.merchant_order_id,
             "merchantRedirect": return_url,
             "display": "ar",
+            "brandColor": "#313851",  # Madar's navy, so the page does not look like someone else's
+            "iframeBackgroundColor": "#FFFFFF",
             "type": "one-time",
             "allowedMethods": "card",
             "defaultMethod": "card",
@@ -242,16 +252,23 @@ class KashierProvider(PaymentProvider):
         if urlparse(session_url).scheme != "https" or not (host == "kashier.io" or host.endswith(".kashier.io")):
             # Never redirect a teacher's browser to a host we do not trust.
             raise ProviderError("Kashier returned an unexpected checkout URL.")
-        return CheckoutSession(session_url=session_url, provider_session_ref=str(data.get("_id", ""))[:255])
+        return CheckoutSession(session_url=session_url, provider_session_ref=str(data.get("sessionId") or data.get("_id") or "")[:255])
 
     # ---------------------------------------------------------- charge ----
     def charge_saved_agreement(self, attempt, agreement_ref):
         agreement = getattr(attempt.subscription, "active_agreement", None)
         agreement_id = getattr(agreement, "kashier_agreement_id", None)
+        customer_ref = customer_reference_for(attempt.subscription_id)
+        # Kashier's webhook payload is not documented to carry the card token, and a checkout confirmed by
+        # order lookup never does - then the stored values are missing or stand-ins. Ask Kashier for them.
+        if not agreement_ref or not agreement_id or agreement_ref == agreement_id:
+            saved = self.find_saved_card(customer_ref, agreement_id)
+            if saved:
+                agreement_ref, agreement_id = saved
+                _remember_saved_card(agreement, agreement_ref, agreement_id)
         if not agreement_ref or not agreement_id:
             # Nothing was sent, so nothing was charged: say so honestly.
             raise ProviderError("saved agreement is incomplete (token or agreement id missing)")
-        customer_ref = customer_reference_for(attempt.subscription_id)
         mid = self._merchant_id()
         amt = amount_text(attempt.amount_minor_units)
         headers = {
@@ -270,7 +287,11 @@ class KashierProvider(PaymentProvider):
             "shipping": {"address": {**empty_address, "sameAsBilling": True}, "method": "",
                          "origin": {"postcodeZip": ""}},
             "billing": {"address": empty_address},
-            "interactionSource": "CONTAUTH",
+            # Kashier's pages disagree (recurring guide: CONTAUTH; pay-with-token: RECURRING or MOTO),
+            # so the sandbox decides and the value is configuration.
+            "interactionSource": settings.KASHIER_CHARGE_INTERACTION_SOURCE,
+            # Marked mandatory in the API reference; it gives no format, so: ISO 8601 UTC.
+            "timestamp": timezone.now().strftime("%Y-%m-%dT%H:%M:%S.000Z"),
             "reconciliation": {"webhookUrl": settings.KASHIER_WEBHOOK_URL,
                                "merchantRedirect": settings.KASHIER_WEBHOOK_URL},
             "merchantId": mid,
@@ -287,6 +308,30 @@ class KashierProvider(PaymentProvider):
             provider_order_id=str(_find(data, ("orderId", "kashierOrderId")) or "")[:255],
             raw_code=str(_find(data, ("transactionResponseCode",)) or f"http{status}")[:64],
         )
+
+    # ------------------------------------------------------ saved cards ----
+    def find_saved_card(self, customer_reference, agreement_id=None):
+        """``(card_token, agreement_id)`` of the newest card saved for this customer (and under this
+        agreement, when we already know it), or None. Read-only: nothing is charged."""
+        try:
+            headers = {"Authorization": self._secret_key()}
+            for page in range(1, TOKEN_MAX_PAGES + 1):
+                url = (f"{self._api_base()}/v3/payment/tokenization/tokens"
+                       f"?page={page}&limit={TOKEN_PAGE_SIZE}&sortType=-1")
+                status, data = self._call("GET", url, headers)
+                rows = data.get("data") if status < 300 and isinstance(data, dict) else None
+                if not isinstance(rows, list) or not rows:
+                    return None
+                for row in rows:
+                    if (isinstance(row, dict) and row.get("customerReference") == customer_reference
+                            and row.get("token") and row.get("agreementId")
+                            and agreement_id in (None, "", row["agreementId"])):
+                        return str(row["token"])[:255], str(row["agreementId"])[:255]
+                if len(rows) < TOKEN_PAGE_SIZE:
+                    return None
+        except ProviderError:
+            return None
+        return None
 
     # --------------------------------------------------------- lookup ----
     def lookup_order(self, merchant_order_id):
@@ -365,6 +410,17 @@ class KashierProvider(PaymentProvider):
 
 
 # ------------------------------------------------------------ helpers ----
+def _remember_saved_card(agreement, token, agreement_id):
+    """Keep what Kashier told us, so the next renewal does not have to ask again."""
+    if getattr(agreement, "pk", None) is None:
+        return
+    try:
+        with transaction.atomic():
+            type(agreement).objects.filter(pk=agreement.pk).update(card_token=token, kashier_agreement_id=agreement_id)
+    except DatabaseError:  # the values are still used for this charge
+        pass
+
+
 def _find(data, names, _depth=0):
     """Defensive lookup of the first present key in ``names`` at the top level
     or inside the known containers (the docs place tokens inconsistently)."""
