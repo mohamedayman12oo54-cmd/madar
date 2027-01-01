@@ -41,7 +41,9 @@ import argparse
 import time
 from datetime import timedelta
 
+from django.conf import settings
 from django.core.management.base import BaseCommand
+from django.db.models import Q
 from django.utils import timezone
 
 from billing import audit, events
@@ -63,7 +65,7 @@ def _reconcile_one(attempt, provider, abandon_before):
     if lookup.outcome == "succeeded":
         events.apply_success(
             attempt, provider_transaction_id=lookup.provider_transaction_id,
-            provider_order_id=lookup.provider_order_id,
+            provider_order_id=lookup.provider_order_id, mode=settings.KASHIER_MODE,
         )
         return "resolved"
     if lookup.outcome == "failed":
@@ -83,7 +85,7 @@ def _reconcile_one(attempt, provider, abandon_before):
 
 
 class Command(BaseCommand):
-    help = "Reconciles PENDING/UNKNOWN billing payment attempts via provider.lookup_order."
+    help = "Reconciles unresolved billing payment attempts (and checkouts with no webhook) via provider.lookup_order."
 
     def add_arguments(self, parser):
         parser.add_argument("--limit", type=int, default=20)
@@ -108,11 +110,15 @@ class Command(BaseCommand):
         abandon_before = now - timedelta(minutes=options["abandon_age_minutes"])
 
         provider = get_payment_provider()
+        # An INITIATED checkout is one no webhook ever arrived for: the customer may have paid, so it is looked
+        # up too. (A renewal left INITIATED is moved to `unknown` by the renewal worker's own sweep.)
+        # Random order, so attempts that stay unresolved cannot fill every run and starve the others.
         candidate_ids = list(
             PaymentAttempt.objects.filter(
-                status__in=(PaymentAttempt.Status.PENDING, PaymentAttempt.Status.UNKNOWN),
+                Q(status__in=(PaymentAttempt.Status.PENDING, PaymentAttempt.Status.UNKNOWN))
+                | Q(status=PaymentAttempt.Status.INITIATED, billing_period__isnull=True),
                 created_at__lt=old_enough,
-            ).order_by("created_at").values_list("id", flat=True)[: options["limit"]]
+            ).order_by("?").values_list("id", flat=True)[: options["limit"]]
         )
 
         resolved = abandoned = unresolved = 0

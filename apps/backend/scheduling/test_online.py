@@ -17,7 +17,7 @@ S = "/api/v1/scheduling/"
 ST = "/api/v1/student/sessions/"
 
 
-class OnlineSessionTests(TenantTestCase):
+class OnlineBase(TenantTestCase):
     def setUp(self):
         super().setUp()
         self.grade = Grade.objects.create(environment=self.env_a, name="أول", fee_amount=1)
@@ -48,6 +48,8 @@ class OnlineSessionTests(TenantTestCase):
     def as_teacher(self, method, url, body=None):
         return getattr(self.client_a, method)(S + url, body or {}, format="json", **self.with_env(self.env_a.id))
 
+
+class OnlineSessionTests(OnlineBase):
     def test_only_known_meeting_hosts(self):
         for good in (LINK, "https://meet.google.com/abc-defg-hij", "https://teams.microsoft.com/l/x"):
             validate_meeting_url(good)
@@ -105,3 +107,60 @@ class OnlineSessionTests(TenantTestCase):
         Schedule.objects.create(environment=self.env_a, group=self.group, weekday=tomorrow.weekday(),
                                 start_time="18:00", meeting_url=LINK)
         self.assertEqual(generate_planned_sessions(self.env_a, 1)[0].meeting_url, LINK)
+
+
+class TeacherOnlineHubTests(OnlineBase):
+    """The teacher's online page: rooms, the week's lessons and who joined."""
+
+    def hub(self):
+        r = self.as_teacher("get", "online/")
+        self.assertEqual(r.status_code, 200, r.content)
+        return r.json()
+
+    def test_rooms_show_every_group_with_its_link_times_and_size(self):
+        Group.objects.filter(pk=self.group.pk).update(meeting_url=LINK)
+        tomorrow = timezone.localdate() + timedelta(days=1)
+        Schedule.objects.create(environment=self.env_a, group=self.group, weekday=tomorrow.weekday(),
+                                start_time="19:00", end_time="20:00")
+        data = self.hub()
+        rooms = {r["name"]: r for r in data["rooms"]}
+        self.assertEqual((rooms["G1"]["meeting_url"], rooms["G1"]["members"], len(rooms["G1"]["slots"])), (LINK, 2, 1))
+        self.assertEqual((rooms["G2"]["meeting_url"], rooms["G2"]["members"], rooms["G2"]["slots"]), ("", 1, []))
+        [lesson] = data["lessons"]
+        self.assertEqual((lesson["id"], lesson["state"], lesson["url"], lesson["grade"]), (None, "upcoming", LINK, "أول"))
+
+    def test_a_running_lesson_lists_who_joined(self):
+        s = self.session()
+        self.assertEqual(self.as_student(self.student, "post", f"{ST}{s.pk}/join/").status_code, 200)
+        [lesson] = self.hub()["lessons"]
+        self.assertEqual((lesson["id"], lesson["state"], lesson["members"]), (s.pk, "live", 2))
+        self.assertEqual(lesson["joined"], [self.enr.display_name])
+
+    def test_states_and_in_person_lessons_left_out(self):
+        now = timezone.now()
+        soon = SessionInstance.objects.create(environment=self.env_a, group=self.group, meeting_url=LINK,
+                                              scheduled_at=now + timedelta(minutes=30))
+        SessionInstance.objects.create(environment=self.env_a, group=self.other, scheduled_at=now)  # in person
+        closed = self.session()
+        closed.close()
+        states = {x["id"]: x["state"] for x in self.hub()["lessons"]}
+        self.assertEqual(states.get(soon.pk), "soon")
+        self.assertEqual(states.get(closed.pk), "done")
+        self.assertEqual(len(states), 2)
+
+    def test_an_instant_lesson_is_live_once_opened(self):
+        Group.objects.filter(pk=self.group.pk).update(meeting_url=LINK)
+        made = self.as_teacher("post", "sessions/", {
+            "group_id": self.group.id, "scheduled_at": timezone.now().isoformat(),
+            "ends_at": (timezone.now() + timedelta(hours=1)).isoformat()})
+        self.assertEqual(made.status_code, 201, made.content)
+        self.as_teacher("post", f"sessions/{made.json()['id']}/open/")
+        [lesson] = self.hub()["lessons"]
+        self.assertEqual((lesson["state"], lesson["url"]), ("live", LINK))
+
+    def test_only_the_owner_sees_it(self):
+        self.assertEqual(self.as_student(self.student, "get", S + "online/").status_code, 403)
+        other = self.client_b.get(S + "online/", **self.with_env(self.env_a.id))
+        self.assertEqual(other.status_code, 403)
+        mine = self.client_b.get(S + "online/", **self.with_env(self.env_b.id)).json()
+        self.assertEqual((mine["rooms"], mine["lessons"]), ([], []))

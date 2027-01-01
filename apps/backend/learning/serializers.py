@@ -4,7 +4,8 @@ from rest_framework import serializers
 from academics.models import Enrollment, Grade, Group
 from curriculum.models import QuestionTopic
 
-from .models import Choice, Exam, Question
+from . import images
+from .models import Choice, Exam, ExamImage, Question
 
 MAX_QUESTIONS = 100
 
@@ -16,6 +17,7 @@ class ChoiceIn(serializers.Serializer):
 
 class QuestionIn(serializers.Serializer):
     text = serializers.CharField(max_length=1500, trim_whitespace=True)
+    image_id = serializers.IntegerField(required=False, allow_null=True, default=None)
     points = serializers.IntegerField(min_value=1, max_value=100, default=1)
     choices = ChoiceIn(many=True)
 
@@ -55,6 +57,9 @@ class ExamWriteSerializer(serializers.ModelSerializer):
             bad = [o for o in attrs.get(key, []) if o.environment_id != env.id]
             if bad:
                 raise serializers.ValidationError({key: "عنصر غير موجود."})
+        wanted = {q["image_id"] for q in attrs.get("questions", []) if q.get("image_id")}
+        if wanted and ExamImage.objects.filter(environment=env, pk__in=wanted).count() != len(wanted):
+            raise serializers.ValidationError({"questions": "صورة غير موجودة. ارفعها من جديد."})
         o, c = attrs.get("opens_at"), attrs.get("closes_at")
         if o and c and c <= o:
             raise serializers.ValidationError({"closes_at": "وقت الإغلاق يجب أن يكون بعد وقت الفتح."})
@@ -66,7 +71,8 @@ class ExamWriteSerializer(serializers.ModelSerializer):
                    .values_list("question__text", "topic_id", "approved"))
         exam.questions.all().delete()
         for qi, q in enumerate(questions):
-            qq = Question.objects.create(exam=exam, order=qi, text=q["text"], points=q["points"])
+            qq = Question.objects.create(exam=exam, order=qi, text=q["text"], points=q["points"],
+                                         image_id=q.get("image_id"))
             Choice.objects.bulk_create([Choice(question=qq, order=ci, text=c["text"], is_correct=c["is_correct"])
                                         for ci, c in enumerate(q["choices"])])
             QuestionTopic.objects.bulk_create([QuestionTopic(question=qq, topic_id=t, approved=ok)
@@ -95,7 +101,10 @@ class ExamWriteSerializer(serializers.ModelSerializer):
             setattr(exam, k, v)
         exam.save()
         if questions is not None:
+            released = set(exam.questions.filter(image__isnull=False).values_list("image_id", flat=True))
             self._save_questions(exam, questions)
+            if released:
+                images.purge_orphans(exam.environment, ids=released)
         self._save_targets(exam, targets)
         return exam
 
@@ -108,14 +117,14 @@ def exam_read(exam, with_answers=True):
         "shuffle_choices": exam.shuffle_choices, "allow_back": exam.allow_back,
         "max_violations": exam.max_violations, "reveal_answers": exam.reveal_answers,
         "opens_at": exam.opens_at, "closes_at": exam.closes_at, "published_at": exam.published_at,
-        "created_at": exam.created_at,
+        "created_at": exam.created_at, "reminded_at": exam.reminded_at,
         "grade_ids": [g.pk for g in exam.target_grades.all()],
         "group_ids": [g.pk for g in exam.target_groups.all()],
         "enrollment_ids": [e.pk for e in exam.target_enrollments.all()],
         "question_count": exam.questions.count(),
         "attempt_count": exam.attempts.count(),
         "questions": [
-            {"id": q.pk, "text": q.text, "points": q.points,
+            {"id": q.pk, "text": q.text, "points": q.points, "image_id": q.image_id,
              "choices": [{"id": c.pk, "text": c.text, "is_correct": c.is_correct} for c in q.choices.all()]}
             for q in exam.questions.prefetch_related("choices")
         ] if with_answers else [],

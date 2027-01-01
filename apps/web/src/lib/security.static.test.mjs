@@ -40,7 +40,8 @@ test("secrets never come from the client bundle: only VITE_API_URL is read from 
 test("auth tokens are only touched by lib/api.js (and the parent session by lib/parentApi.js)", () => {
   assert.deepEqual(offenders(/madar\.tokens|TOKEN_KEY/, ["lib/api.js"]), []);
   // quizDraft.js holds only quiz answer indexes (no token / PII) and is cleared on sign-out.
-  assert.deepEqual(offenders(/sessionStorage/, ["lib/parentApi.js", "lib/quizDraft.js"]), []);
+  // checkoutHandoff.js holds the payment page address and plan/price text for public/checkout.html (no token / PII).
+  assert.deepEqual(offenders(/sessionStorage/, ["lib/parentApi.js", "lib/quizDraft.js", "lib/checkoutHandoff.js"]), []);
 });
 
 test("nothing logs to the console (tokens, PII and payloads must never reach it)", () => {

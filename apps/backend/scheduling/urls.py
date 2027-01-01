@@ -5,6 +5,7 @@ from . import checkin, class_pass, scanner, views
 urlpatterns = [
     path("schedules/", views.ScheduleListCreateView.as_view()),
     path("schedules/<int:pk>/", views.ScheduleDetailView.as_view()),
+    path("online/", views.OnlineHubView.as_view()),
     path("sessions/", views.SessionInstanceListCreateView.as_view()),
     path("sessions/bulk/", views.SessionBulkCreateView.as_view()),
     path("sessions/generate/", views.SessionGenerateView.as_view()),

@@ -686,6 +686,8 @@ KASHIER_WEBHOOK_URL = env_str("KASHIER_WEBHOOK_URL", "")
 # Where the teacher's BROWSER lands after the hosted page (a FRONTEND route, display only —
 # a redirect is never proof of payment). e.g. https://app.example.com/app/billing
 BILLING_CHECKOUT_RETURN_URL = env_str("BILLING_CHECKOUT_RETURN_URL", "")
+# How a renewal charge is labelled. Kashier's own pages disagree (CONTAUTH vs RECURRING / MOTO): confirm in test mode.
+KASHIER_CHARGE_INTERACTION_SOURCE = env_str("KASHIER_CHARGE_INTERACTION_SOURCE", "CONTAUTH")
 # BILL-EXT-01: agreement cadence values are configuration, deliberately NOT defaulted.
 KASHIER_AGREEMENT_TYPE = env_str("KASHIER_AGREEMENT_TYPE", "")
 KASHIER_AGREEMENT_PAYMENT_FREQUENCY = env_str("KASHIER_AGREEMENT_PAYMENT_FREQUENCY", "")

@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { CalendarClock, Check, Lock, Minus, RefreshCw, Users } from "lucide-react";
+import { CalendarClock, Check, Clock3, Lock, Minus, RefreshCw, Users, X } from "lucide-react";
 import { Btn } from "../auth/ui.jsx";
 import { ApiError } from "../lib/api.js";
 import { billingApi } from "../lib/dashboardApi.js";
 import { pollUntilDone } from "../lib/poll.js";
+import { handToCheckoutPage } from "../lib/checkoutHandoff.js";
 import {
   FEATURES,
   PLAN_FEATURES,
@@ -26,7 +27,20 @@ import {
 import { Confirm, Empty, PageHeader, errMessage, fmtDate, fmtDateTime } from "./common.jsx";
 import "./billing.css";
 
-const defaultRedirect = (url) => window.location.assign(url);
+/** Kashier's page is shown inside Madar (/checkout.html): the installed app stays in its own window, under our name,
+ *  with the plan and price beside the card form. Anything else (the local fake provider) is opened directly. */
+function defaultRedirect(url, summary) {
+  try {
+    if (safeCheckoutUrl(url)) {
+      handToCheckoutPage(url, summary);
+      window.location.assign("/checkout.html");
+      return;
+    }
+  } catch {
+    /* storage is blocked: the full payment page still works */
+  }
+  window.location.assign(url);
+}
 const trustedExtra = () => (import.meta.env?.DEV ? ["fake-kashier.test"] : []);
 const nf = (n) => Number(n).toLocaleString("ar-EG");
 const two = (n) => nf(n).padStart(2, "٠");
@@ -168,8 +182,12 @@ function ReturnPanel({ attemptId, onSettled, onDismiss }) {
 
   // IMPORTANT: this panel shows ONLY what the server reports. The redirect itself proves nothing.
   const n = attemptNarrative(attempt?.status);
+  const Icon = n.tone === "good" ? Check : n.tone === "bad" ? X : Clock3;
   return (
-    <div className="bl-note" data-tone={n.tone} role="status">
+    <div className="bl-note bl-result" data-tone={n.tone} role="status">
+      <span className="bl-result-icon" data-waiting={!isAttemptDone(attempt) && !gaveUp ? 1 : 0} aria-hidden="true">
+        <Icon size={30} />
+      </span>
       <strong>{n.title}</strong>
       <span>
         {gaveUp
@@ -188,8 +206,39 @@ function ReturnPanel({ attemptId, onSettled, onDismiss }) {
 }
 
 /* ------------------------------------------------------------------- plan ladder */
-function PlanColumn({ plan, sub, busyKey, onChoose }) {
-  const included = new Set(PLAN_FEATURES[plan.key] || []);
+/** What a plan costs per 30 days, and how much that saves against paying monthly (rounded DOWN, never overstated). */
+export function planValue(plan, monthly) {
+  const days = Number(plan.period_days);
+  const price = Number(plan.price_minor_units);
+  if (!days || !price) return { perMonth: 0, saving: 0 };
+  const perMonth = Math.round(((price / days) * 30) / 100) * 100;
+  const base = monthly ? Number(monthly.price_minor_units) / Number(monthly.period_days) : 0;
+  const saving = base > 0 && plan.key !== "monthly" ? Math.max(0, Math.floor((1 - price / days / base) * 100)) : 0;
+  return { perMonth, saving };
+}
+
+function FeatureList({ keys }) {
+  const included = new Set(keys);
+  return (
+    <ul className="bl-feats">
+      {FEATURES.map((f) => {
+        const on = included.has(f.key);
+        return (
+          <li key={f.key} data-off={on ? 0 : 1}>
+            {on ? <Check size={16} aria-hidden="true" /> : <Minus size={16} aria-hidden="true" />}
+            <span>
+              {f.label}
+              {on && f.soon && <span className="bl-soon">قريبًا</span>}
+              <span className="sr-only">{on ? "" : " (غير متاحة)"}</span>
+            </span>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+function PlanColumn({ plan, sub, busyKey, onChoose, value, best, showFeatures }) {
   const paidActive =
     sub?.entitlement?.basis === "paid_active" ||
     sub?.entitlement?.basis === "cancelled_but_paid_through";
@@ -215,7 +264,8 @@ function PlanColumn({ plan, sub, busyKey, onChoose }) {
   }
 
   return (
-    <div className="bl-plan" data-current={isCurrent ? 1 : 0}>
+    <div className="bl-plan" data-current={isCurrent ? 1 : 0} data-best={best ? 1 : 0}>
+      {best && <span className="bl-ribbon">الأوفر</span>}
       <div className="bl-plan-name">
         {planLabel(plan.key)}
         {isCurrent && (
@@ -228,24 +278,21 @@ function PlanColumn({ plan, sub, busyKey, onChoose }) {
         <b>{formatMoney(plan.price_minor_units, plan.currency)}</b>
         <span>{periodText(plan.key, plan.period_days)}</span>
       </div>
+      <div className="bl-value">
+        {plan.key === "monthly" ? (
+          <span>بدون التزام طويل</span>
+        ) : (
+          <>
+            <span>حوالي {formatMoney(value.perMonth, plan.currency)} في الشهر</span>
+            {value.saving > 0 && <b>وفّر {nf(value.saving)}٪</b>}
+          </>
+        )}
+      </div>
       <div className="bl-cap">
+        <Users size={15} aria-hidden="true" />
         <span>{plan.max_students == null ? "بدون حد لعدد الطلاب" : `حتى ${formatCap(plan.max_students)} طالب`}</span>
       </div>
-      <ul className="bl-feats">
-        {FEATURES.map((f) => {
-          const on = included.has(f.key);
-          return (
-            <li key={f.key} data-off={on ? 0 : 1}>
-              {on ? <Check size={16} aria-hidden="true" /> : <Minus size={16} aria-hidden="true" />}
-              <span>
-                {f.label}
-                {on && f.soon && <span className="bl-soon">قريبًا</span>}
-                <span className="sr-only">{on ? "" : " (غير متاحة)"}</span>
-              </span>
-            </li>
-          );
-        })}
-      </ul>
+      {showFeatures && <FeatureList keys={PLAN_FEATURES[plan.key] || []} />}
       <div className="bl-cta">
         <Btn
           disabled={disabled || !!busyKey}
@@ -364,7 +411,13 @@ export default function BillingPage({ redirect = defaultRedirect, now: nowProp }
         setNotice({ tone: "bad", text: "تعذّر تحويلك إلى بوابة الدفع بأمان. لم يُسحب أي مبلغ." });
         return;
       }
-      redirect(url);
+      const plan = (plans || []).find((p) => p.key === planKey);
+      redirect(url, {
+        attempt_id: r.attempt_id,
+        plan: planLabel(planKey),
+        amount: plan ? formatMoney(plan.price_minor_units, plan.currency) : "",
+        period: plan ? periodText(plan.key, plan.period_days) : "",
+      });
     } catch (e) {
       setNotice({ tone: "bad", text: checkoutErrorMessage(e) });
       load();
@@ -411,6 +464,12 @@ export default function BillingPage({ redirect = defaultRedirect, now: nowProp }
 
   const canCancel = sub.entitlement?.basis === "paid_active" && !sub.cancel_at_period_end;
   const hasPending = !!sub.pending_checkout;
+  const monthly = plans.find((p) => p.key === "monthly");
+  const values = plans.map((p) => planValue(p, monthly));
+  const topSaving = Math.max(0, ...values.map((v) => v.saving));
+  // When every plan carries the same features they are listed once, not three times.
+  const featureSet = (p) => [...(PLAN_FEATURES[p.key] || [])].sort().join();
+  const shared = plans.every((p) => featureSet(p) === featureSet(plans[0]));
 
   return (
     <div className="bl">
@@ -435,16 +494,25 @@ export default function BillingPage({ redirect = defaultRedirect, now: nowProp }
           )}
         </div>
         <div className="bl-ladder">
-          {plans.map((p) => (
+          {plans.map((p, i) => (
             <PlanColumn
               key={p.key}
               plan={p}
               sub={sub}
               busyKey={busyKey}
               onChoose={choose}
+              value={values[i]}
+              best={topSaving > 0 && values[i].saving === topSaving}
+              showFeatures={!shared}
             />
           ))}
         </div>
+        {shared && plans.length > 0 && (
+          <div className="bl-all">
+            <strong>كل الباقات فيها</strong>
+            <FeatureList keys={PLAN_FEATURES[plans[0].key] || []} />
+          </div>
+        )}
         <p className="bl-consent" style={{ marginBlockStart: 14 }}>
           <Lock size={15} aria-hidden="true" />
           <span>

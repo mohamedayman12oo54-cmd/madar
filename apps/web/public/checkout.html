@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+  <head>
+    <meta charset="UTF-8" />
+    <!-- This page exists to hold the payment frame, so its policy is its own: the bank's 3-D Secure page may load
+         inside the frame (any https address), while the rest of the app keeps its strict frame list. -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self'; frame-src https:; base-uri 'none'; form-action 'none'"
+    />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#313851" />
+    <meta name="robots" content="noindex" />
+    <title>إتمام الدفع — مدار</title>
+    <link rel="icon" href="/favicon.png" />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;600;700&display=swap" />
+    <link rel="stylesheet" href="/checkout.css" />
+  </head>
+  <body>
+    <header class="top">
+      <div class="brand"><img src="/icon-192.png" alt="" width="34" height="34" /><b>مدار</b></div>
+      <a class="back" href="/app/billing">رجوع للاشتراك</a>
+    </header>
+    <main class="wrap">
+      <aside class="summary">
+        <p class="k">اشتراكك في</p>
+        <h1 id="plan">مدار</h1>
+        <p class="amount" id="amount"></p>
+        <p class="period" id="period"></p>
+        <ul>
+          <li>بيانات الكارت تُكتب في صفحة كاشير المؤمّنة، ومدار لا يراها.</li>
+          <li>يُحفظ الكارت للتجديد التلقائي، وتقدر تلغي التجديد من صفحة الاشتراك.</li>
+          <li>لا يتفعّل الاشتراك إلا بعد تأكيد البنك.</li>
+        </ul>
+      </aside>
+      <section class="pay">
+        <p class="state" id="state" role="status">جارٍ فتح صفحة الدفع المؤمّنة…</p>
+        <iframe id="frame" title="صفحة الدفع المؤمّنة من كاشير" referrerpolicy="strict-origin-when-cross-origin"></iframe>
+        <div class="help">
+          <a id="status-link" href="/app/billing">دفعت بالفعل؟ تابع حالة الدفع</a>
+          <a id="full-link" href="/app/billing" rel="noreferrer">الصفحة لا تظهر؟ افتحها كاملة</a>
+        </div>
+      </section>
+    </main>
+    <script src="/checkout.js"></script>
+  </body>
+</html>

@@ -1,0 +1,9 @@
+.eimg { appearance: none; display: block; width: 100%; padding: 0; border: 1px solid var(--line-2); border-radius: 12px;
+  background: #fff; overflow: auto; cursor: zoom-in; }
+.eimg img { display: block; max-width: 100%; max-height: 38vh; margin: 0 auto; object-fit: contain;
+  user-select: none; -webkit-user-drag: none; -webkit-touch-callout: none; pointer-events: none; }
+.eimg.is-big { cursor: zoom-out; max-height: 80vh; }
+.eimg.is-big img { max-width: none; max-height: none; width: 200%; }
+.eimg-wait, .eimg-retry { min-height: 90px; width: 100%; display: grid; place-items: center; border: 1px dashed var(--line-2);
+  border-radius: 12px; background: var(--fill); color: var(--soft); font: inherit; font-size: 0.9rem; }
+.eimg-retry { cursor: pointer; }

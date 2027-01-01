@@ -159,6 +159,38 @@ class AbandonedCheckoutTests(TenantTestCase):
         self.assertEqual(attempt.status, PaymentAttempt.Status.PENDING)
 
 
+class CheckoutWithNoWebhookTests(TenantTestCase):
+    """A checkout stays INITIATED when no webhook arrives; the customer may still have paid."""
+
+    def _run(self, outcome, age_minutes):
+        plan = Plan.objects.get(key=Plan.Key.MONTHLY)
+        subscription = Subscription.objects.create(environment=self.env_a, plan=plan, state=Subscription.State.TRIAL)
+        attempt = _make_old_checkout_attempt(
+            self.env_a, subscription, plan, "rec-nohook", status=PaymentAttempt.Status.INITIATED,
+            age_minutes=age_minutes,
+        )
+        provider = FakePaymentProvider()
+        provider.script_outcome("rec-nohook", outcome)
+        with mock.patch("billing.management.commands.reconcile_billing_attempts.get_payment_provider", return_value=provider):
+            run_reconciler("--min-age-minutes", "10")
+        attempt.refresh_from_db()
+        subscription.refresh_from_db()
+        return attempt, subscription
+
+    def test_a_paid_one_is_activated(self):
+        attempt, subscription = self._run("succeeded", 30)
+        self.assertEqual(attempt.status, PaymentAttempt.Status.SUCCEEDED)
+        self.assertEqual(subscription.state, Subscription.State.ACTIVE)
+
+    def test_a_declined_one_is_closed(self):
+        attempt, _ = self._run("failed", 30)
+        self.assertEqual(attempt.status, PaymentAttempt.Status.FAILED)
+
+    def test_an_old_one_with_no_provider_record_is_abandoned(self):
+        attempt, _ = self._run("pending", 25 * 60)
+        self.assertEqual(attempt.status, PaymentAttempt.Status.FAILED)
+
+
 class ConcurrentReconcilersTests(TransactionTestCase):
     """AC-BILL-023-5. Needs a real (non test-wrapped) transaction
     boundary — `TenantTestCase`'s base wraps every test in one outer

@@ -1,0 +1,63 @@
+/* The teacher's online lessons page. */
+.oh-hero { display: flex; flex-wrap: wrap; gap: 18px; align-items: center; justify-content: space-between; padding: 22px;
+  margin-block-end: 16px; border-radius: var(--r-xl); color: #fff; background: linear-gradient(135deg, #313851, #1f2438); }
+.oh-hero.is-live { background: linear-gradient(135deg, #1f6b34, #143f22); }
+.oh-hero h2 { margin: 8px 0 4px; color: #fff; font-size: 1.5rem; }
+.oh-hero p { margin: 0; color: rgba(255, 255, 255, 0.85); font-size: 0.92rem; }
+.oh-hero-main { flex: 1 1 320px; min-width: 0; }
+.oh-hero-side { flex: 0 1 340px; display: grid; gap: 10px; justify-items: center; min-width: 0; margin-inline: auto; }
+.oh-hero-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-block-start: 14px; }
+.oh-hero-side .oh-hero-actions { margin: 0; justify-content: center; }
+.oh-hero .on-big { width: auto; }
+.oh-ghost { appearance: none; display: inline-flex; align-items: center; gap: 6px; padding: 10px 14px; border-radius: 12px; cursor: pointer;
+  border: 1px solid rgba(255, 255, 255, 0.34); background: rgba(255, 255, 255, 0.08); color: #fff; font: inherit; font-size: 0.86rem;
+  font-weight: 700; text-decoration: none; }
+.oh-ghost:hover { background: rgba(255, 255, 255, 0.18); }
+.oh-ghost:disabled { opacity: 0.6; cursor: progress; }
+.oh-hero .oh-note { margin-block-start: 10px; font-size: 0.82rem; }
+.oh-count { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; justify-content: center; }
+.oh-count b { font-size: 2.6rem; line-height: 1.2; }
+.oh-bar { width: 100%; height: 8px; border-radius: 8px; background: rgba(255, 255, 255, 0.18); overflow: hidden; }
+.oh-bar i { display: block; height: 100%; background: #7dff9b; transition: inline-size 0.4s; }
+.oh-names { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; max-height: 96px; overflow: auto; margin: 0; padding: 0; list-style: none; }
+.oh-names li { padding: 3px 10px; border-radius: var(--r-pill); background: rgba(255, 255, 255, 0.14); font-size: 0.8rem; }
+
+.oh-block { margin-block-end: 22px; }
+.oh-block > h2 { margin: 0 0 10px; font-size: 1.1rem; color: var(--navy); }
+.oh-sub { margin: -4px 0 10px; color: var(--soft); font-size: 0.88rem; }
+.oh-week { display: grid; grid-template-columns: repeat(7, minmax(64px, 1fr)); gap: 8px; overflow-x: auto; padding-block-end: 4px; margin-block-end: 14px; }
+.oh-day { appearance: none; display: grid; gap: 2px; justify-items: center; padding: 10px 4px; border: 1px solid var(--line); border-radius: var(--r-lg);
+  background: var(--panel); font: inherit; color: var(--ink); cursor: pointer; }
+.oh-day span { font-size: 0.74rem; color: var(--soft); }
+.oh-day b { font-size: 1.3rem; }
+.oh-day i { font-style: normal; font-size: 0.7rem; color: var(--soft); }
+.oh-day i.has { padding: 1px 8px; border-radius: var(--r-pill); background: var(--ok-bg); color: var(--ok); font-weight: 700; }
+.oh-day.is-on { border-color: var(--navy); background: var(--navy); color: #fff; }
+.oh-day.is-on span, .oh-day.is-on i:not(.has) { color: rgba(255, 255, 255, 0.8); }
+
+.oh-group h3 { margin: 12px 0 8px; font-size: 0.9rem; color: var(--soft); }
+.oh-line { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.oh-line li { display: grid; grid-template-columns: 74px minmax(0, 1fr); gap: 10px; align-items: stretch; }
+.oh-time { display: grid; place-items: center; font-weight: 800; font-size: 0.9rem; color: var(--navy); border-inline-end: 3px solid var(--line-2); }
+.oh-line li.s-live .oh-time { border-color: var(--ok); color: var(--ok); }
+.oh-line li.s-soon .oh-time { border-color: var(--warn); }
+.oh-line li.s-done, .oh-line li.s-passed { opacity: 0.65; }
+.oh-item { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 10px 14px; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--panel); }
+.oh-item-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.oh-item-actions a, .oh-room-actions a { text-decoration: none; }
+
+.oh-rooms { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 10px; }
+.oh-room { display: grid; gap: 10px; align-content: start; padding: 14px; border: 1px solid var(--line-2); border-radius: var(--r-lg); background: var(--panel); }
+.oh-room header { display: flex; gap: 10px; align-items: center; }
+.oh-slots, .oh-room-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.oh-offline { margin-block-start: 12px; }
+.oh-offline summary { cursor: pointer; font-weight: 700; color: var(--navy); margin-block-end: 8px; }
+
+@media (max-width: 560px) {
+  .oh-hero { padding: 18px 14px; text-align: center; }
+  .oh-hero-actions { justify-content: center; }
+  .oh-hero .on-big { width: 100%; max-width: none; }
+  .oh-week { grid-template-columns: repeat(7, 64px); }
+  .oh-line li { grid-template-columns: 60px minmax(0, 1fr); }
+  .oh-rooms { grid-template-columns: minmax(0, 1fr); }
+}

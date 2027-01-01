@@ -10,6 +10,7 @@ import EvaluationPage from "./EvaluationPage.jsx";
 import ScannerPage from "./ScannerPage.jsx";
 import FinancialsPage from "./FinancialsPage.jsx";
 import ContentPage from "./ContentPage.jsx";
+import OnlinePage from "./OnlinePage.jsx";
 import NotificationsPage from "./NotificationsPage.jsx";
 import SettingsPage from "./SettingsPage.jsx";
 import BillingPage from "./BillingPage.jsx";
@@ -24,6 +25,7 @@ export default function AppRoutes() {
           <Route path="students" element={<StudentsPage />} />
           <Route path="groups" element={<GroupsPage />} />
           <Route path="sessions" element={<SessionsPage />} />
+          <Route path="online" element={<OnlinePage />} />
           <Route path="attendance" element={<AttendancePage />} />
           <Route path="scan" element={<ScannerPage />} />
           <Route path="evaluation" element={<EvaluationPage />} />

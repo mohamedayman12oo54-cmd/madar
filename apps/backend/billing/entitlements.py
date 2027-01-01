@@ -194,21 +194,23 @@ def decide(environment, *, now=None):
         )
 
     # A single failed renewal does not terminate access (commercial-model
-    # §Failed renewal). Until BILL-DEC-05 sets retry/grace numbers, a
-    # BillingPeriod that has ended with a failed (not succeeded) attempt
-    # stays granted, flagged, with no invented expiry.
-    last_ended_period = (
-        subscription.periods.filter(period_end__lte=now).order_by("-period_end").first()
+    # §Failed renewal). Until BILL-DEC-05 sets retry/grace numbers, the
+    # latest started BillingPeriod with a renewal attempt that has not
+    # succeeded (failed, or still unresolved) stays granted, flagged, with no
+    # invented expiry. "Latest STARTED", not "ended": the renewal worker
+    # creates the new period before charging, so the failed period is running.
+    latest_period = (
+        subscription.periods.filter(period_start__lte=now).order_by("-period_start").first()
     )
-    if last_ended_period is not None and subscription.plan_id:
-        attempts_for_period = PaymentAttempt.objects.filter(billing_period=last_ended_period)
-        has_failed = attempts_for_period.filter(status=PaymentAttempt.Status.FAILED).exists()
+    if latest_period is not None and subscription.plan_id:
+        attempts_for_period = PaymentAttempt.objects.filter(billing_period=latest_period)
+        has_attempt = attempts_for_period.exists()
         has_succeeded = attempts_for_period.filter(status=PaymentAttempt.Status.SUCCEEDED).exists()
-        if has_failed and not has_succeeded:
+        if has_attempt and not has_succeeded:
             return EntitlementDecision(
                 access_granted=True, basis=Basis.PAYMENT_FAILED_PENDING_POLICY,
                 capabilities=capabilities.capabilities_for_plan(subscription.plan.key),
-                student_cap=subscription.plan.max_students, period_end=last_ended_period.period_end,
+                student_cap=subscription.plan.max_students, period_end=latest_period.period_end,
                 reason_code=ReasonCode.PAYMENT_FAILED_PENDING_POLICY,
             )
 

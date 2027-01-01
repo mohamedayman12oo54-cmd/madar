@@ -175,8 +175,10 @@ class Command(BaseCommand):
 
         charged = skipped = 0
         provider = get_payment_provider()
-        for subscription_id in candidate_ids[: options["limit"]]:
-            if live_mode_disabled():
+        # `--limit` caps the CHARGES of one run. It must not cap the subscriptions looked at: the first
+        # N by id are usually not due, and everyone after them would never be charged.
+        for subscription_id in candidate_ids:
+            if charged >= options["limit"] or live_mode_disabled():
                 break
 
             attempt = claim_due_subscription(subscription_id, now)
